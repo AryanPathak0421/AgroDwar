@@ -1,0 +1,30 @@
+import type { Topic } from '../data/bookings';
+
+export type RootStackParamList = {
+  Welcome: undefined;
+  Login: undefined;
+  Otp: undefined;
+  About: undefined;
+  Tabs: { screen: 'Home' | 'Shop' | 'Bookings' | 'Account' } | undefined;
+  Services: undefined;
+  Service: { id: string };
+  BookService: { id: string };
+  Product: { id: string };
+  Cart: undefined;
+  Checkout: { buyNow?: string } | undefined;
+  Amc: undefined;
+  Rental: undefined;
+  Machine: { id: string };
+  Drone: undefined;
+  Business: undefined;
+  Done: { id: string };
+  Booking: { id: string };
+  Request: { topic: Topic; bookingId?: string };
+  Payments: undefined;
+  Updates: undefined;
+  Wishlist: undefined;
+  Addresses: undefined;
+  Help: undefined;
+  Credits: undefined;
+  EditProfile: undefined;
+};

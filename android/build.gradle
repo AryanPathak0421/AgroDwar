@@ -6,6 +6,10 @@ buildscript {
         targetSdkVersion = 37
         ndkVersion = "28.2.13676358"
         kotlinVersion = "2.3.21"
+        // react-native-video: the app plays one bundled mp4, no streaming formats.
+        useExoplayerDash = false
+        useExoplayerHls = false
+        useExoplayerSmoothStreaming = false
     }
     repositories {
         google()
