@@ -476,6 +476,7 @@
     {
       "id": "tractor",
       "name": "Tractor 45 HP",
+      "group": "Tractors",
       "owner": "Aanand Agro Rentals",
       "km": 3.2,
       "rates": {
@@ -484,6 +485,7 @@
         "Week": 27000,
         "Month": 95000
       },
+      "minHours": 1,
       "driver": 800,
       "delivery": 600,
       "deposit": 5000,
@@ -498,6 +500,7 @@
     {
       "id": "thresher",
       "name": "Thresher",
+      "group": "Harvesting",
       "owner": "Kisan Machinery Point",
       "km": 5.6,
       "rates": {
@@ -506,6 +509,7 @@
         "Week": 33000,
         "Month": 110000
       },
+      "minHours": 1,
       "driver": 900,
       "delivery": 900,
       "deposit": 6000,
@@ -520,6 +524,7 @@
     {
       "id": "rotavator",
       "name": "Rotavator 6 ft",
+      "group": "Soil preparation",
       "owner": "Aanand Agro Rentals",
       "km": 3.2,
       "rates": {
@@ -528,6 +533,7 @@
         "Week": 18000,
         "Month": 60000
       },
+      "minHours": 1,
       "driver": 700,
       "delivery": 500,
       "deposit": 3000,
@@ -542,6 +548,7 @@
     {
       "id": "tiller",
       "name": "Power Tiller",
+      "group": "Soil preparation",
       "owner": "Shree Farm Tools",
       "km": 7.1,
       "rates": {
@@ -550,6 +557,7 @@
         "Week": 10800,
         "Month": 36000
       },
+      "minHours": 1,
       "driver": 600,
       "delivery": 400,
       "deposit": 2000,
@@ -563,6 +571,7 @@
     {
       "id": "pump",
       "name": "Water Pump 5 HP",
+      "group": "Water pumps",
       "owner": "Shree Farm Tools",
       "km": 7.1,
       "rates": {
@@ -571,6 +580,7 @@
         "Week": 4200,
         "Month": 14000
       },
+      "minHours": 1,
       "driver": 500,
       "delivery": 250,
       "deposit": 1000,

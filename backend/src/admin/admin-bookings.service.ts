@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ACCEPTED, freeMachine, RETURNED, takeMachine } from '../bookings/machines.js';
 import {
-  codeOf, isDone, isOpen, KINDS, QUOTED, type Quote, statusOf, STEPS, stepsOf, sumOf, vendorKind,
+  codeOf, DEPOSIT, isDone, isOpen, KINDS, type Line, QUOTED, type Quote, statusOf, STEPS, stepsOf, sumOf, vendorKind,
   VISITS_RUNNING,
 } from '../bookings/rules.js';
 import type { Booking, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
 import type {
-  AssignDto, BookingsDto, CancelDto, PaymentDto, QuoteDto, StepDto, VisitDto,
+  AssignDto, BookingsDto, CancelDto, ChargeDto, PaymentDto, QuoteDto, StepDto, VisitDto,
 } from './admin.dto.js';
 
 export const PAGE = 50;
@@ -105,6 +106,7 @@ export class AdminBookingsService {
       next: next === null ? null : stepsOf(b.kind)[next],
       canQuote: this.canQuote(b),
       canVisit: this.canVisit(b, b.visits.length),
+      canCharge: this.canCharge(b),
       received: total(b.payments, 'received'),
       refunded: total(b.payments, 'refund'),
       vendors,
@@ -118,6 +120,19 @@ export class AdminBookingsService {
         throw conflict();
       }
       const done = next === stepsOf(b.kind).length - 1;
+      if (b.kind === 'rental') {
+        if (next === ACCEPTED) {
+          await takeMachine(tx, b);
+        } else if (next === RETURNED) {
+          await freeMachine(tx, b);
+        } else if (done) {
+          const payments = await tx.payment.findMany({ where: { bookingNumber: number } });
+          const back = total(payments, 'received') - total(payments, 'refund') - (b.total - b.deposit);
+          if (back > 0) {
+            throw new BadRequestException(`Return ${rupees(back)} to the customer first and record it below`);
+          }
+        }
+      }
       await this.save(tx, b, { step: next, doneAt: done ? new Date() : null }, stepsOf(b.kind)[next]);
     });
   }
@@ -178,6 +193,35 @@ export class AdminBookingsService {
         throw conflict();
       }
       await this.save(tx, b, { cancelled: true }, `Cancelled: ${reason}`);
+      await freeMachine(tx, b);
+    });
+  }
+
+  /** Damage, extra days and the like: kept from the deposit, or asked for on top. */
+  charge(number: number, { reason, amount, note, from }: ChargeDto) {
+    return this.change(number, async (tx, b) => {
+      if (!this.canCharge(b)) {
+        throw conflict();
+      }
+      const kept = from === 'deposit';
+      if (kept && amount > b.deposit) {
+        throw new BadRequestException(`Only ${rupees(b.deposit)} of the deposit is left. Add the rest to the bill`);
+      }
+      if (kept && (await tx.payment.count({ where: { bookingNumber: number, kind: 'refund' } }))) {
+        throw new BadRequestException('Money was already returned to the customer. Add this to the bill');
+      }
+      const deposit = kept ? b.deposit - amount : b.deposit;
+      const label = note ? `${reason}: ${note}` : reason;
+      const bill = [
+        ...(b.bill as Line[]).filter(line => line.label !== DEPOSIT),
+        { label, amount },
+        ...(deposit ? [{ label: DEPOSIT, amount: deposit }] : []),
+      ];
+      await this.save(
+        tx, b,
+        { bill, deposit, total: sumOf(bill) },
+        `${label}, ${rupees(amount)} ${kept ? 'taken from the deposit' : 'added to the bill'}`,
+      );
     });
   }
 
@@ -207,6 +251,9 @@ export class AdminBookingsService {
   }
   private canQuote(b: Booking) {
     return b.kind === 'b2b' && !b.cancelled && b.step <= QUOTED;
+  }
+  private canCharge(b: Booking) {
+    return b.kind === 'rental' && isOpen(b) && b.step >= ACCEPTED;
   }
   private canVisit(b: Booking, visits: number) {
     return b.kind === 'amc' && isOpen(b) && b.step === VISITS_RUNNING && visits < (b.visitsTotal ?? 0);

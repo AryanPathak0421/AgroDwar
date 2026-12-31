@@ -8,8 +8,9 @@ import {
   AmcBookingDto, B2bBookingDto, DroneBookingDto, OrderBookingDto, type QuoteAnswerDto,
   RentalBookingDto, type RequestDto, type ReviewDto, ServiceBookingDto,
 } from './bookings.dto.js';
+import { freeMachine } from './machines.js';
 import {
-  codeOf, discountOf, isDone, isOpen, type Kind, type Line, QUOTED, type Quote, sumOf, today, TOO_LATE,
+  codeOf, DEPOSIT, discountOf, isDone, isOpen, type Kind, type Line, QUOTED, type Quote, sumOf, today, TOO_LATE,
 } from './rules.js';
 
 type Tx = Prisma.TransactionClient;
@@ -155,6 +156,7 @@ export class BookingsService {
         throw new ConflictException('This can no longer be cancelled. Please write to us in Help');
       }
       await this.save(tx, b, { cancelled: true }, 'Cancelled by the customer');
+      await freeMachine(tx, b);
     });
   }
 
@@ -311,9 +313,15 @@ export class BookingsService {
         };
       },
       rental: async (d: RentalBookingDto) => {
-        const m = await tx.machine.findFirst({ where: { id: d.machineId, active: true } });
+        const m = await tx.machine.findFirst({
+          where: { id: d.machineId, active: true },
+          include: { vendor: true },
+        });
         if (!m?.available) {
           throw gone(m?.name ?? 'This machine');
+        }
+        if (d.unit === 'Hour' && d.count < m.minHours) {
+          throw new BadRequestException(`${m.name} is rented for ${m.minHours} hours or more`);
         }
         const rate = { Hour: m.rateHour, Day: m.rateDay, Week: m.rateWeek, Month: m.rateMonth }[d.unit];
         const days = { Hour: Math.ceil(d.count / 8), Day: d.count, Week: d.count * 7, Month: d.count * 30 }[d.unit];
@@ -326,12 +334,13 @@ export class BookingsService {
         if (d.delivery) {
           lines.push({ label: 'Delivery and pickup', amount: m.delivery });
         }
-        lines.push({ label: 'Refundable deposit', amount: m.deposit });
+        lines.push({ label: DEPOSIT, amount: m.deposit });
         return {
           title: m.name,
           itemId: m.id,
           when: d.when,
-          vendor: { name: m.owner },
+          // An approved owner gets the rental at once, so the commission and payout are counted.
+          vendor: m.vendor?.active && m.vendor.kinds.includes('rental') ? m.vendor : { name: m.owner },
           lines,
           noCoupon: m.deposit,
           deposit: m.deposit,

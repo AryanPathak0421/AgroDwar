@@ -1,4 +1,5 @@
 import type { Item, Kind } from './api';
+import { rupees } from './common';
 
 export const kindNames: Record<string, string> = {
   service: 'Services', amc: 'AMC plans', order: 'Products', rental: 'Machines', drone: 'Drone',
@@ -14,7 +15,14 @@ export type Field = {
   options?: [value: string, text: string][];
   /** Value in a new row. */
   start?: unknown;
-  hint?: string;
+  /** Can depend on what is typed in the form. */
+  hint?: string | ((values: Record<string, string>) => string);
+  /** A heading above this field. */
+  title?: string;
+  /** The options are the vendors that take this kind of booking. */
+  vendors?: string;
+  /** Hidden while this other field is filled. */
+  unless?: string;
   /** May stay empty; saved as null. */
   optional?: boolean;
   /** Suggests what other items already use. */
@@ -38,6 +46,14 @@ export type KindInfo = {
   photo?: boolean;
   /** Can be deleted for good, not only hidden. */
   canDelete?: boolean;
+  /** Starts hidden, until something was checked. */
+  startHidden?: boolean;
+  /** Rentals and earnings of each row are shown. */
+  use?: boolean;
+  /** Something that still has to be done for a row, and the name of that filter. */
+  todo?: { label: string; open: (x: Item) => boolean };
+  /** Under the price. */
+  priceNote?: (x: Item) => string;
   /** Under the name, and in the second column. */
   note: (x: Item) => string;
   side: { label: string; text: (x: Item) => string };
@@ -46,6 +62,10 @@ export type KindInfo = {
   help?: string;
   fields: Field[];
 };
+
+/** So many days at the price of one day, to compare with. */
+const atDayRate = (days: number) => (values: Record<string, string>) =>
+  Number(values.rateDay) > 0 ? `${days} single days cost ${rupees(Number(values.rateDay) * days)}` : `For ${days} days`;
 
 export const kinds: Record<Kind, KindInfo> = {
   products: {
@@ -91,22 +111,32 @@ export const kinds: Record<Kind, KindInfo> = {
     title: 'Machines',
     one: 'machine',
     photo: true,
-    note: x => `${x.km} km`,
+    canDelete: true,
+    startHidden: true,
+    use: true,
+    todo: { label: 'Papers not checked', open: x => !x.checked },
+    help: 'A machine turns to Booked when a rental is accepted and back to Available when it is returned.',
+    note: x => `${x.group}, ${x.km} km`,
     side: { label: 'Owner', text: x => String(x.owner) },
     stock: { key: 'available', yes: true, label: 'Available', no: 'Booked' },
     price: 'rateDay',
+    priceNote: x => `${rupees(x.rateHour)} per hour\n${rupees(x.rateWeek)} per week\n${rupees(x.rateMonth)} per month`,
     fields: [
       { key: 'name', label: 'Name', type: 'text' },
-      { key: 'owner', label: 'Owner', type: 'text', suggest: true },
-      { key: 'rateHour', label: 'Rent per hour', type: 'rupees' },
-      { key: 'rateDay', label: 'Rent per day', type: 'rupees' },
-      { key: 'rateWeek', label: 'Rent per week', type: 'rupees' },
-      { key: 'rateMonth', label: 'Rent per month', type: 'rupees' },
-      { key: 'driver', label: 'Operator per day', type: 'rupees', hint: '0: no operator' },
-      { key: 'delivery', label: 'Delivery and pickup', type: 'rupees' },
-      { key: 'deposit', label: 'Deposit', type: 'rupees' },
-      { key: 'km', label: 'Distance in km', type: 'number' },
+      { ...group, hint: 'Such as "Tractors"; a new name makes a new category' },
       { key: 'specs', label: 'Details', type: 'lines', wide: true, hint: 'One on each line, such as "45 HP diesel"' },
+      { key: 'vendorId', label: 'Vendor', title: 'Owner', type: 'select', options: [], vendors: 'rental', optional: true, hint: 'New rentals and their payouts go to this vendor' },
+      { key: 'owner', label: 'Name of the owner', type: 'text', suggest: true, unless: 'vendorId', hint: 'Customers see it' },
+      { key: 'km', label: 'Distance in km', type: 'number', hint: 'The same for every customer for now' },
+      { key: 'checked', label: 'Ownership papers and insurance are checked', type: 'yes', start: false, wide: true },
+      { key: 'rateHour', label: 'Rent per hour', title: 'Rent', type: 'rupees' },
+      { key: 'minHours', label: 'Shortest rental in hours', type: 'number', start: 1, hint: 'Only for rent by the hour' },
+      { key: 'rateDay', label: 'Rent per day', type: 'rupees' },
+      { key: 'rateWeek', label: 'Rent per week', type: 'rupees', hint: atDayRate(7) },
+      { key: 'rateMonth', label: 'Rent per month', type: 'rupees', hint: atDayRate(30) },
+      { key: 'driver', label: 'Operator per day', title: 'Other charges', type: 'rupees', hint: '0: no operator' },
+      { key: 'delivery', label: 'Delivery and pickup', type: 'rupees' },
+      { key: 'deposit', label: 'Refundable deposit', type: 'rupees', hint: 'Goes back after the machine is returned' },
       position,
     ],
   },

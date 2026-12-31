@@ -309,7 +309,7 @@ test('customers, strangers and other websites cannot use the admin calls', async
   for (const [method, path] of [
     ['GET', '/dashboard'], ['GET', '/customers'], ['GET', '/lists/products'], ['POST', '/lists/products'],
     ['PUT', '/lists/products/areca'], ['DELETE', '/lists/products/areca'], ['GET', '/trends'], ['GET', '/lists/vendors'], ['POST', '/photos'], ['GET', '/bookings?kinds=order'],
-    ['GET', '/bookings/1001'], ['POST', '/bookings/1001/step'], ['POST', '/bookings/1001/vendor'],
+    ['GET', '/bookings/1001'], ['POST', '/bookings/1001/step'], ['POST', '/bookings/1001/vendor'], ['POST', '/bookings/1001/charge'], ['GET', '/machine-use'],
     ['POST', '/bookings/1001/visit'], ['POST', '/bookings/1001/quote'], ['POST', '/bookings/1001/cancel'],
     ['POST', '/bookings/1001/payment'], ['GET', '/payments'], ['POST', '/payouts'], ['GET', '/reviews'],
     ['GET', '/report?from=2027-01-01&to=2027-01-02'], ['GET', '/requests'], ['POST', '/requests/1/reply'],
@@ -622,6 +622,85 @@ test('vendors: approval, assignment, commission and payout', async () => {
   const both = await Promise.all([pay(700), pay(700)]);
   assert.deepEqual(both.map(r => r.status).sort(), [201, 400]);
   assert.equal(await due(), 19);
+});
+
+test('machines: papers, owner, one rental at a time, charges and deposit', async () => {
+  const c = await customer('9000000061');
+  const a = await boss('machines@example.com');
+  const owner = (await a.post('/lists/vendors', {
+    name: 'Tractor Owner', mobile: '9000000062', city: 'Indore', kinds: ['rental'], commission: 10, note: '',
+    position: 10, checked: true, active: true,
+  })).body;
+  const machine = {
+    name: 'Mini Tractor', group: 'Tractors', owner: '', vendorId: owner.id, checked: false, km: 2, rateHour: 500, rateDay: 3000,
+    rateWeek: 18000, rateMonth: 60000, minHours: 4, driver: 0, delivery: 400, deposit: 2000, specs: ['22 HP'], available: true,
+    photo: null, position: 100, active: true,
+  };
+  assert.match((await a.post('/lists/machines', machine)).body.message, /papers/);
+  assert.match((await a.post('/lists/machines', { ...machine, checked: true, vendorId: null })).body.message, /Owner/);
+  assert.match((await a.post('/lists/machines', { ...machine, checked: true, vendorId: 'nobody' })).body.message, /vendor/);
+  assert.match((await a.post('/lists/machines', { ...machine, checked: true, minHours: 0 })).body.message, /Shortest/);
+  const hidden = (await a.post('/lists/machines', { ...machine, active: false })).body;
+  assert.match((await a.put(`/lists/machines/${hidden.id}`, { ...hidden, active: true })).body.message, /papers/);
+  const { body: saved } = await a.put(`/lists/machines/${hidden.id}`, { ...hidden, active: true, checked: true });
+  assert.equal(saved.owner, 'Tractor Owner');
+  // The owner's new name reaches the machine.
+  assert.equal((await a.put(`/lists/vendors/${owner.id}`, { ...owner, name: 'Best Tractors' })).status, 200);
+  const inApp = async () => (await call('GET', '/catalog')).body.machines.find(m => m.id === saved.id);
+  const shown = await inApp();
+  assert.deepEqual([shown.owner, shown.group, shown.minHours], ['Best Tractors', 'Tractors', 4]);
+  assert.ok(!('vendorId' in shown) && !('checked' in shown));
+
+  const rent = extra => c.book('rental', {
+    machineId: saved.id, unit: 'Day', count: 1, driver: false, delivery: true, when: 'Fri, 1 Jan, 8 - 10 am', total: 5400, ...extra,
+  });
+  assert.match((await rent({ unit: 'Hour', count: 3, total: 3900 })).body.message, /4 hours or more/);
+  const first = `/bookings/${num((await rent()).body.id)}`;
+  const second = `/bookings/${num((await rent({ when: 'Sat, 2 Jan, 8 - 10 am' })).body.id)}`;
+  assert.deepEqual([(await a.get(first)).vendorName, (await a.get(first)).commission], ['Best Tractors', 10]);
+
+  const charge = (path, reason, amount, from, note = '') => a.post(`${path}/charge`, { reason, amount, from, note });
+  assert.equal((await charge(first, 'Damage', 100, 'deposit')).status, 409);
+  await a.post(`${first}/step`, { from: 0 });
+  assert.equal((await inApp()).available, false);
+  const refused = await a.post(`${second}/step`, { from: 0 });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.message, /on rent/);
+  assert.equal((await a.get(second)).step, 0);
+  assert.equal((await a.get('/machine-use'))[saved.id].waiting, 1);
+  assert.equal(`/bookings/${(await a.get('/machine-use'))[saved.id].now.number}`, first);
+  assert.equal((await a.del(`/lists/machines/${saved.id}`)).status, 409);
+
+  await a.post(`${first}/payment`, { kind: 'received', amount: 5400, method: 'Cash', note: '' });
+  await a.post(`${first}/step`, { from: 1 });
+  assert.equal((await charge(first, 'Extra time', 3000, 'bill', '1 more day')).body.total, 8400);
+  await a.post(`${first}/payment`, { kind: 'received', amount: 3000, method: 'Cash', note: '' });
+  await a.post(`${first}/step`, { from: 2 });
+  assert.equal((await inApp()).available, true);
+  assert.equal((await charge(first, 'Damage', 2001, 'deposit')).status, 400);
+  const { body: damaged } = await charge(first, 'Damage', 700, 'deposit', 'Broken lamp');
+  assert.deepEqual([damaged.total, damaged.deposit], [8400, 1300]);
+  assert.deepEqual(damaged.bill.at(-1), { label: 'Refundable deposit', amount: 1300 });
+  assert.equal((await c.first()).bill.reduce((n, l) => n + l.amount, 0) > 0, true);
+
+  // The rental ends only after the rest of the deposit went back.
+  assert.match((await a.post(`${first}/step`, { from: 3 })).body.message, /1,300/);
+  await a.post(`${first}/payment`, { kind: 'refund', amount: 1300, method: 'UPI', note: '' });
+  assert.equal((await charge(first, 'Fuel', 100, 'deposit')).status, 400);
+  assert.equal((await a.post(`${first}/step`, { from: 3 })).body.open, false);
+  assert.equal((await a.get('/machine-use'))[saved.id].earned, 7100);
+  assert.equal((await a.get('/payments')).vendors.find(v => v.id === owner.id).due, 6390);
+
+  // Cancelled after it was accepted: free again. One that only waits changes nothing.
+  await a.post(`${second}/step`, { from: 0 });
+  const third = (await rent({ when: 'Sun, 3 Jan, 8 - 10 am' })).body.id;
+  await c.post(`/bookings/${third}/cancel`);
+  assert.equal((await inApp()).available, false);
+  assert.equal((await a.post(`${second}/cancel`, { reason: 'Broken' })).status, 201);
+  assert.equal((await inApp()).available, true);
+  assert.equal((await a.del(`/lists/machines/${saved.id}`)).status, 204);
+  assert.equal(await inApp(), undefined);
+  assert.equal((await a.get(first)).title, 'Mini Tractor');
 });
 
 test('requests get one reply; other customers see nothing', async () => {

@@ -91,6 +91,7 @@ export type Booking = {
   next: string | null;
   canQuote: boolean;
   canVisit: boolean;
+  canCharge: boolean;
   vendorId: string | null;
   vendorName: string | null;
   vendors: { id: string; name: string; city: string; mobile: string }[];
@@ -106,6 +107,11 @@ export type Booking = {
   requests: { id: number; text: string; reply: string | null; topic: string }[];
   createdAt: string;
 };
+/** What a machine is doing and has earned, without deposits. */
+export type MachineUse = Record<string, {
+  rentals: number; waiting: number; earned: number;
+  now: { number: number; id: string; customer: string | null } | null;
+}>;
 export type VendorMoney = Short & { jobs: number; earned: number; paid: number; due: number };
 export type Money = Page<
   Payment & { bookingId: string | null; vendor: Short | null; booking: { title: string; user: Person } | null }
@@ -190,7 +196,8 @@ export const api = {
   bookings: (kinds: string, state: string, q: string, page: number) =>
     request<Page<BookingRow>>('GET', '/bookings' + ask({ kinds, state, q, page })),
   booking: (number: number) => request<Booking>('GET', `/bookings/${number}`),
-  /** `what`: step, vendor, visit, quote, cancel or payment. */
+  machineUse: () => request<MachineUse>('GET', '/machine-use'),
+  /** `what`: step, vendor, charge, visit, quote, cancel or payment. */
   work: (number: number, what: string, body: object) =>
     request<Booking>('POST', `/bookings/${number}/${what}`, body),
   payments: (page: number) => request<Money>('GET', '/payments' + ask({ page })),

@@ -3,11 +3,11 @@ import { api, BookingKind } from './api';
 import BookingDialog from './BookingDialog';
 import { dateOf, KIND, PageProps, Phone, rupees, usePages, useSearch } from './common';
 
-type Props = { title: string; kinds: BookingKind[]; status: string } & PageProps;
+type Props = { title: string; kinds: BookingKind[]; status: string; search: string } & PageProps;
 const states = [['', 'Any status'], ['new', 'New'], ['open', 'Not finished'], ['done', 'Finished'], ['cancelled', 'Cancelled']];
 
-export default function Bookings({ title, kinds, status, onLoggedOut }: Props) {
-  const { text, setText, words } = useSearch();
+export default function Bookings({ title, kinds, status, search, onLoggedOut }: Props) {
+  const { text, setText, words } = useSearch(search);
   const [state, setState] = useState(states.some(([id]) => id === status) ? status : '');
   const [kind, setKind] = useState('');
   const [open, setOpen] = useState<number | null>(null);

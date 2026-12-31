@@ -3,6 +3,8 @@ import { api, Booking } from './api';
 import { Dialog, KIND, MoneyForm, PageProps, Phone, ReplyForm, rupees, timeOf, useData, useWork } from './common';
 
 type Line = { label: string; amount: string };
+/** The same reasons as on the server. */
+const CHARGES = ['Extra time', 'Late return', 'Damage', 'Fuel', 'Cleaning', 'Other'];
 const noLine: Line = { label: '', amount: '' };
 
 export default function BookingDialog({ number, onClose, onLoggedOut }: { number: number; onClose: () => void } & PageProps) {
@@ -20,6 +22,54 @@ export default function BookingDialog({ number, onClose, onLoggedOut }: { number
       {problem && <p role="alert" className="error">{problem}</p>}
       {b && <Work b={b} onChange={setChanged} onStale={refresh} onLoggedOut={onLoggedOut} />}
     </Dialog>
+  );
+}
+
+function Charge({ deposit, busy, onSave }: { deposit: number; busy: boolean; onSave: (body: object) => void }) {
+  const [reason, setReason] = useState(CHARGES[0]);
+  const [from, setFrom] = useState('bill');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  return (
+    <form
+      className="stack"
+      onSubmit={event => {
+        event.preventDefault();
+        onSave({ reason, from, amount: Number(amount), note });
+      }}
+    >
+      <div className="row">
+        <label>
+          Reason
+          <select
+            value={reason}
+            onChange={e => {
+              setReason(e.target.value);
+              // More days are paid like rent; the rest usually comes out of the deposit.
+              setFrom(e.target.value === 'Extra time' || !deposit ? 'bill' : 'deposit');
+            }}
+          >
+            {CHARGES.map(x => <option key={x}>{x}</option>)}
+          </select>
+        </label>
+        <label>
+          Amount (₹)
+          <input type="number" min={1} step={1} max={from === 'deposit' ? deposit : undefined} required data-typed="" value={amount} onChange={e => setAmount(e.target.value)} onWheel={e => e.currentTarget.blur()} />
+        </label>
+      </div>
+      <label>
+        How it is paid
+        <select value={from} onChange={e => setFrom(e.target.value)}>
+          <option value="bill">Added to the bill, the customer pays it</option>
+          {deposit > 0 && <option value="deposit">Taken from the deposit</option>}
+        </select>
+      </label>
+      <label>
+        Note for the customer
+        <input data-typed="" maxLength={80} required={reason === 'Other'} placeholder='Such as "2 more days" or "Broken lamp"' value={note} onChange={e => setNote(e.target.value)} />
+      </label>
+      <button className="outline" disabled={busy}>Add charge</button>
+    </form>
   );
 }
 
@@ -41,6 +91,8 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
     );
   const kept = b.received - b.refunded;
   const due = b.cancelled ? 0 : b.total - b.received;
+  /** What goes back now: all of a cancelled booking, else what is left of the deposit. */
+  const toReturn = b.cancelled ? kept : b.deposit ? Math.max(0, kept - (b.total - b.deposit)) : 0;
   const changeLine = (i: number, change: Partial<Line>) =>
     setLines(lines.map((line, n) => (n === i ? { ...line, ...change } : line)));
 
@@ -154,6 +206,17 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
         </section>
       )}
 
+      {b.canCharge && (
+        <section>
+          <h3>Extra time, damage and other charges</h3>
+          <p className="quiet">Look at the machine when it comes back. {b.deposit ? `${rupees(b.deposit)} of the deposit can be used.` : 'No deposit is left.'}</p>
+          <details>
+            <summary>Add a charge</summary>
+            <Charge key={`${b.total} ${b.deposit}`} deposit={b.refunded ? 0 : b.deposit} busy={busy} onSave={body => work('charge', body)} />
+          </details>
+        </section>
+      )}
+
       <section>
         <h3>Bill and payments</h3>
         {b.bill.length === 0 ? <p className="quiet">No price yet.</p> : (
@@ -188,11 +251,14 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
             />
           </details>
         )}
+        {toReturn > 0 && (b.cancelled || b.kind === 'rental') && (
+          <p className="notice">{b.cancelled ? 'To return to the customer' : 'Deposit to return after the check'}: <strong>{rupees(toReturn)}</strong></p>
+        )}
         {kept > 0 && (
           <details>
             <summary>Record money returned</summary>
             <MoneyForm
-              key={kept} label="Save refund" amount={b.cancelled ? kept : Math.min(kept, b.deposit || kept)} onLoggedOut={onLoggedOut}
+              key={`${kept} ${toReturn}`} label="Save refund" amount={toReturn || kept} onLoggedOut={onLoggedOut}
               onSave={async body => onChange(await api.work(b.number, 'payment', { kind: 'refund', ...body }))}
             />
           </details>

@@ -114,18 +114,27 @@ model Product {
 model Machine {
   id        String   @id
   name      String
-  /// Sample owner and distance, until vendors with a location exist.
+  group     String   @default("Farm machines")
+  /// Name shown in the app: that of the vendor, if one is chosen.
   owner     String
+  vendorId  String?
+  vendor    Vendor?  @relation(fields: [vendorId], references: [id])
+  /// The owner's papers were seen and are in order.
+  checked   Boolean  @default(false)
+  /// Entered by hand, until vendors have a location.
   km        Float
   rateHour  Int
   rateDay   Int
   rateWeek  Int
   rateMonth Int
+  /// Shortest rental by the hour.
+  minHours  Int      @default(1)
   /// Per day; 0 when there is no driver.
   driver    Int
   delivery  Int
   deposit   Int
   specs     String[]
+  /// False while it is on rent, and when an admin says so.
   available Boolean  @default(true)
   photo     String?
   position  Int
@@ -219,6 +228,7 @@ model Vendor {
   active     Boolean   @default(false)
   bookings   Booking[]
   payments   Payment[]
+  machines   Machine[]
   updatedAt  DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
 }
 

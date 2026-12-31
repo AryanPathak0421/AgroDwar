@@ -15,6 +15,9 @@ export const vendorKind = (kind: string) => (kind === 'amc' || kind === 'b2b' ? 
 
 export const METHODS = ['UPI', 'Card', 'Net banking', 'Cash'] as const;
 export const TOPICS = ['question', 'problem', 'return', 'extend'] as const;
+/** Why a rental costs more than was agreed. */
+export const CHARGES = ['Extra time', 'Late return', 'Damage', 'Fuel', 'Cleaning', 'Other'] as const;
+export const DEPOSIT = 'Refundable deposit';
 export const QUOTED = 2;
 export const VISITS_RUNNING = 2;
 /** From this step on a customer can no longer cancel. */

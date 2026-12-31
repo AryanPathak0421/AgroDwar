@@ -200,6 +200,16 @@ dialog.ask[open] { display: block; }
 .ask p { margin: 10px 0 22px; }
 .answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 
+.number small { white-space: pre; }
+.counts.use { margin-top: 18px; }
+.counts.use button { display: block; min-height: 0; color: inherit; font-weight: 400; text-align: left; }
+.counts.use button:hover { border-color: var(--accent); background: #fff; }
+.counts.use button[aria-pressed='true'] { border-color: var(--accent); background: var(--soft); }
+.counts.use strong { font-size: 26px; }
+.name .state { margin-top: 5px; white-space: nowrap; }
+@media (min-width: 721px) { .name:has(.photo) { min-width: 200px; } }
+.form-title { padding-top: 16px; border-top: 1px solid var(--line); }
+.notice { margin-top: 10px; padding: 10px 14px; border-radius: 10px; background: #fdeecb; color: #6b4700; }
 .counts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .card-title { display: flex; align-items: center; gap: 10px; }
 .card-title i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--soft); color: var(--brand); }

@@ -3,7 +3,7 @@ import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsNumber, IsOptional,
   IsString, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
-import { KINDS, METHODS, VENDOR_KINDS } from '../bookings/rules.js';
+import { CHARGES, KINDS, METHODS, VENDOR_KINDS } from '../bookings/rules.js';
 import { Lines, OneOf, OrNull, Rupees, SomeOf, Text, Trim, Whole } from '../validation.js';
 
 const PHOTO = /^([\w-]+\.jpg|\/photos\/[\w-]+\.(jpg|png|webp)|https:\/\/\S{1,500})$/;
@@ -112,6 +112,20 @@ export class PaymentDto extends MoneyDto {
   @OneOf('Payment', ['received', 'refund'])
   kind: 'received' | 'refund';
 }
+/** More to pay for a rental, taken from the deposit or added to the bill. */
+export class ChargeDto {
+  @OneOf('Reason', CHARGES)
+  reason: string;
+
+  @Rupees('Amount')
+  amount: number;
+
+  @Text('Note', 80, 0)
+  note: string;
+
+  @OneOf('Taken from', ['deposit', 'bill'])
+  from: 'deposit' | 'bill';
+}
 export class PayoutDto extends MoneyDto {
   @IsString({ message: 'Choose a vendor' })
   vendorId: string;
@@ -205,8 +219,19 @@ export class ProductDto extends HomeItemDto {
 }
 
 export class MachineDto extends PhotoItemDto {
-  @Text('Owner', 60)
+  @Text('Category', 30)
+  group: string;
+
+  /** May be empty when a vendor is chosen. */
+  @Text('Owner', 60, 0)
   owner: string;
+
+  @OrNull()
+  @IsString({ message: 'Choose a vendor or none' })
+  vendorId: string | null;
+
+  @IsBoolean({ message: 'Choose if the papers are checked' })
+  checked: boolean;
 
   @IsNumber({ maxDecimalPlaces: 1 }, { message: 'Distance: enter km, such as 3.2' })
   @Min(0, { message: 'Distance: enter km, such as 3.2' })
@@ -224,6 +249,9 @@ export class MachineDto extends PhotoItemDto {
 
   @Rupees('Rent per month')
   rateMonth: number;
+
+  @Whole('Shortest rental', 1, 24)
+  minHours: number;
 
   @Rupees('Operator per day', 0)
   driver: number;

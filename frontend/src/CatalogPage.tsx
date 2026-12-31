@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, Item, Kind } from './api';
+import { api, ApiError, Item, Kind, MachineUse } from './api';
 import { rupees } from './common';
 import { kinds } from './fields';
 import ItemForm from './ItemForm';
@@ -40,7 +40,7 @@ function AskDelete({ item, busy, onHide, onDelete, onClose }: {
 
 type Props = {
   kind: Kind;
-  /** The status filter to start with: '', 'out' or 'hidden'. */
+  /** The status filter to start with: '', 'out', 'hidden' or 'todo'. */
   status: string;
   onLoggedOut: () => void;
 };
@@ -49,6 +49,7 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
   const info = kinds[kind];
   const shown = info.shown ?? { label: 'In the app', no: 'Hidden from the app' };
   const [all, setAll] = useState<Item[] | null>(null);
+  const [use, setUse] = useState<MachineUse | null>(null);
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('');
   const [state, setState] = useState(status);
@@ -69,7 +70,12 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
     },
     [onLoggedOut],
   );
-  const load = useCallback(() => api.list(kind).then(setAll, fail), [fail, kind]);
+  const load = useCallback(() => {
+    api.list(kind).then(setAll, fail);
+    if (info.use) {
+      api.machineUse().then(setUse, fail);
+    }
+  }, [fail, info, kind]);
   useEffect(() => {
     load();
   }, [load]);
@@ -88,7 +94,7 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
     x =>
       `${x.name} ${info.note(x)}`.toLowerCase().includes(words) &&
       (!group || x.group === group) &&
-      (!state || (state === 'hidden' ? !x.active : !inStock(x))),
+      (!state || (state === 'hidden' ? !x.active : state === 'todo' ? !!info.todo?.open(x) : !inStock(x))),
   );
   const groups = [...new Set(rows.map(x => x.group).filter(g => g !== undefined))];
 
@@ -139,6 +145,20 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
         <button onClick={() => setOpen('new')} disabled={!all}>Add {info.one}</button>
       </div>
       {info.help && <p className="quiet">{info.help}</p>}
+      {info.use && all && use && (
+        <div className="counts use">
+          {[
+            { state: '', name: 'All machines', n: rows.length, note: `${rows.filter(x => x.active).length} in the app` },
+            { state: 'out', name: 'Booked', n: rows.filter(x => !inStock(x)).length, note: `${rows.filter(x => use[x.id]?.now).length} on rent now` },
+            { state: 'todo', name: 'Papers not checked', n: rows.filter(x => info.todo!.open(x)).length, note: 'Ownership and insurance' },
+          ].map(x => (
+            <button key={x.name} className="panel" aria-pressed={state === x.state} onClick={() => setState(x.state)}>
+              {x.name}<strong>{x.n}</strong><small>{x.note}</small>
+            </button>
+          ))}
+          <a className="panel" href="#rentals">Rent earned<strong>{rupees(Object.values(use).reduce((sum, x) => sum + x.earned, 0))}</strong><small>Returned rentals, without deposits</small></a>
+        </div>
+      )}
       <div className="filters">
         <input
           type="search"
@@ -157,6 +177,7 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
           <option value="">Any status</option>
           {info.stock && <option value="out">{info.stock.no}</option>}
           <option value="hidden">{shown.no}</option>
+          {info.todo && <option value="todo">{info.todo.label}</option>}
         </select>
         <span className="count">{list.length} of {rows.length}</span>
       </div>
@@ -174,6 +195,7 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
               <th>Name</th>
               <th>{info.side.label}</th>
               {info.price && <th className="number">{priceLabel}</th>}
+              {info.use && <th>Rentals</th>}
               {info.stock && <th>{info.stock.label}</th>}
               <th>{shown.label}</th>
               <th><span className="sr">Edit</span></th>
@@ -188,6 +210,7 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
                     <span>
                       <strong>{x.name}</strong>
                       <small>{info.note(x)}</small>
+                      {info.todo?.open(x) && <span className="state new">{info.todo.label}</span>}
                     </span>
                   </span>
                 </td>
@@ -196,6 +219,19 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
                   <td data-label={priceLabel} className="number">
                     {rupees(x[info.price])}
                     {x.mrp !== undefined && Number(x.mrp) > Number(x.price) && <s>{rupees(x.mrp)}</s>}
+                    {info.priceNote && <small>{info.priceNote(x)}</small>}
+                  </td>
+                )}
+                {info.use && (
+                  <td data-label="Rentals">
+                    {use?.[x.id] ? (
+                      <>
+                        <a href={`#rentals//${encodeURIComponent(x.name)}`}>{use[x.id].rentals === 1 ? '1 rental' : `${use[x.id].rentals} rentals`}</a>
+                        <small>{rupees(use[x.id].earned)} earned</small>
+                        {use[x.id].now && <small>On rent: {use[x.id].now!.id}, {use[x.id].now!.customer ?? 'no name'}</small>}
+                        {use[x.id].waiting > 0 && <small>{use[x.id].waiting} waiting to be accepted</small>}
+                      </>
+                    ) : <span className="quiet">None yet</span>}
                   </td>
                 )}
                 {info.stock && (

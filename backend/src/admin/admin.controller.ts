@@ -13,7 +13,7 @@ import { AdminBookingsService } from './admin-bookings.service.js';
 import { AdminCatalogService } from './admin-catalog.service.js';
 import { AdminOverviewService } from './admin-overview.service.js';
 import {
-  AssignDto, BookingsDto, CancelDto, CustomersDto, LoginDto, PageDto, PaymentDto, PayoutDto, PeriodDto,
+  AssignDto, BookingsDto, CancelDto, ChargeDto, CustomersDto, LoginDto, PageDto, PaymentDto, PayoutDto, PeriodDto,
   QuoteDto, ReplyDto, RequestsDto, SettingsDto, StepDto, TrendsDto, VisitDto,
 } from './admin.dto.js';
 
@@ -101,6 +101,11 @@ export class AdminController {
   remove(@Param('list') list: string, @Param('id') id: string) {
     return this.catalog.remove(list, id);
   }
+  /** What each machine is doing and has earned. */
+  @Get('machine-use')
+  machineUse() {
+    return this.catalog.machineUse();
+  }
   @Post('photos')
   savePhoto(@Req() request: Request) {
     return this.catalog.savePhoto(request.body);
@@ -123,6 +128,10 @@ export class AdminController {
   @Post('bookings/:number/vendor')
   assign(@Param('number', ParseIntPipe) number: number, @Body() body: AssignDto) {
     return this.bookings.assign(number, body);
+  }
+  @Post('bookings/:number/charge')
+  charge(@Param('number', ParseIntPipe) number: number, @Body() body: ChargeDto) {
+    return this.bookings.charge(number, body);
   }
   @Post('bookings/:number/visit')
   visit(@Param('number', ParseIntPipe) number: number, @Body() body: VisitDto) {

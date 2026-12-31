@@ -60,17 +60,23 @@ function Login({ onLogin }: { onLogin: (email: string) => void }) {
   );
 }
 
-/** #products/out is the section "products", starting with the status "out". */
+/** #rentals/open/tiller: the section, the status to start with and the search text; both may be left out. */
 function fromAddress() {
-  const [id, status = ''] = location.hash.slice(1).split('/');
-  return { section: sections.find(s => s.id === id) ?? sections[0], status };
+  const [id, status = '', words = ''] = location.hash.slice(1).split('/');
+  let search = '';
+  try {
+    search = decodeURIComponent(words);
+  } catch {
+    // A broken address: no search.
+  }
+  return { section: sections.find(s => s.id === id) ?? sections[0], status, search };
 }
 
 function App() {
   /** undefined: not known yet; null: nobody is logged in. */
   const [email, setEmail] = useState<string | null | undefined>();
   const [problem, setProblem] = useState('');
-  const [{ section, status }, setPlace] = useState(fromAddress);
+  const [{ section, status, search }, setPlace] = useState(fromAddress);
   const [menu, setMenu] = useState(false);
   const [leaving, setLeaving] = useState('');
   useEffect(() => {
@@ -134,9 +140,9 @@ function App() {
         return <SettingsPage onLoggedOut={onLoggedOut} />;
     }
     const kinds = bookingKinds[section.id];
-    const key = section.id + status;
+    const key = `${section.id}/${status}/${search}`;
     return kinds ? (
-      <Bookings key={key} title={section.title} kinds={kinds} status={status} onLoggedOut={onLoggedOut} />
+      <Bookings key={key} title={section.title} kinds={kinds} status={status} search={search} onLoggedOut={onLoggedOut} />
     ) : (
       <CatalogPage key={key} kind={section.id as Kind} status={status} onLoggedOut={onLoggedOut} />
     );

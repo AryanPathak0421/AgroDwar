@@ -1,4 +1,4 @@
-import { FormEvent, SyntheticEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, Fragment, SyntheticEvent, useEffect, useRef, useState } from 'react';
 import { api, ApiError, Item, Kind } from './api';
 import { Field, kinds } from './fields';
 import Photo from './Photo';
@@ -23,7 +23,7 @@ function fromText(field: Field, text: string) {
   if (field.type === 'many') {
     return text.split('\n').filter(Boolean);
   }
-  if (field.type === 'date') {
+  if (field.type === 'date' || (field.type === 'select' && field.optional)) {
     return text || null;
   }
   if (field.type === 'lines') {
@@ -43,7 +43,7 @@ export default function ItemForm({ kind, item, others, onClose, onSaved, onLogge
     const values = Object.fromEntries(
       info.fields.map(f => [
         f.key,
-        asText(item ? item[f.key] : f.start ?? (f.type === 'select' ? f.options![0][0] : undefined)),
+        asText(item ? item[f.key] : f.start ?? (f.type === 'select' ? f.options![0]?.[0] : undefined)),
       ]),
     );
     if (!item) {
@@ -53,12 +53,36 @@ export default function ItemForm({ kind, item, others, onClose, onSaved, onLogge
   });
   const [values, setValues] = useState(start);
   const [photo, setPhoto] = useState(item?.photo ?? null);
-  const [active, setActive] = useState(item?.active ?? kind !== 'vendors');
+  const [active, setActive] = useState(item?.active ?? (kind !== 'vendors' && !info.startHidden));
   const [stock, setStock] = useState(
     !info.stock || (item ? item[info.stock.key] === info.stock.yes : kind !== 'vendors'),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  /** Vendors to choose from, for a field that needs them. */
+  const [vendors, setVendors] = useState<Item[]>([]);
+  const vendorKind = info.fields.find(f => f.vendors)?.vendors;
+  useEffect(() => {
+    if (vendorKind) {
+      api.list('vendors').then(
+        list => setVendors(list.filter(v => (v.kinds as string[]).includes(vendorKind))),
+        problem => setError(problem.message),
+      );
+    }
+  }, [vendorKind]);
+  const optionsOf = (f: Field): [string, string][] => {
+    if (!f.vendors) {
+      return f.options!;
+    }
+    const known = vendors.map(v => [v.id, v.active ? v.name : `${v.name} (not approved)`] as [string, string]);
+    const now = values[f.key];
+    return [
+      ['', 'Not a vendor'],
+      ...(now && !known.some(([id]) => id === now) ? [[now, String(item?.owner)] as [string, string]] : []),
+      ...known,
+    ];
+  };
 
   useEffect(() => dialog.current?.showModal(), []);
 
@@ -145,17 +169,19 @@ export default function ItemForm({ kind, item, others, onClose, onSaved, onLogge
               {photo && <button type="button" className="plain" disabled={busy} onClick={() => setPhoto(null)}>Remove</button>}
             </div>
           </div>}
-          {info.fields.map(f => {
+          {info.fields.filter(f => !f.unless || !values[f.unless]).map(f => {
+            const title = f.title && <h3 className="wide form-title">{f.title}</h3>;
+            const hint = typeof f.hint === 'function' ? f.hint(values) : f.hint;
             const common = {
               id: `field-${f.key}`,
               value: values[f.key],
-              'aria-describedby': f.hint && `hint-${f.key}`,
+              'aria-describedby': hint && `hint-${f.key}`,
               onChange: (e: { target: { value: string } }) =>
                 setValues({ ...values, [f.key]: e.target.value }),
             };
             if (f.type === 'yes') {
               return (
-                <label key={f.key} className="check">
+                <label key={f.key} className={f.wide ? 'check wide' : 'check'}>
                   <input
                     type="checkbox"
                     checked={values[f.key] === 'true'}
@@ -190,7 +216,9 @@ export default function ItemForm({ kind, item, others, onClose, onSaved, onLogge
             }
             const numeric = f.type === 'rupees' || f.type === 'number';
             return (
-              <div key={f.key} className={f.wide ? 'field wide' : 'field'}>
+              <Fragment key={f.key}>
+              {title}
+              <div className={f.wide ? 'field wide' : 'field'}>
                 <label htmlFor={common.id}>
                   {f.label}
                   {f.type === 'rupees' && ' (₹)'}
@@ -199,7 +227,7 @@ export default function ItemForm({ kind, item, others, onClose, onSaved, onLogge
                   <textarea {...common} rows={f.type === 'lines' ? 4 : 3} required={f.type === 'long' && !f.optional} />
                 ) : f.type === 'select' ? (
                   <select {...common}>
-                    {f.options!.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                    {optionsOf(f).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
                   </select>
                 ) : (
                   <input
@@ -211,13 +239,14 @@ export default function ItemForm({ kind, item, others, onClose, onSaved, onLogge
                     onWheel={e => e.currentTarget.blur()}
                   />
                 )}
-                {f.hint && <small id={`hint-${f.key}`}>{f.hint}</small>}
+                {hint && <small id={`hint-${f.key}`}>{hint}</small>}
                 {f.suggest && (
                   <datalist id={`list-${f.key}`}>
                     {[...new Set(others.map(x => String(x[f.key])))].map(x => <option key={x} value={x} />)}
                   </datalist>
                 )}
               </div>
+              </Fragment>
             );
           })}
           <div className="switches wide">

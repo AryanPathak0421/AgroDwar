@@ -139,9 +139,9 @@ export function usePages<R extends Page<unknown>>(
 }
 
 /** Text of a search field, once typing stops. */
-export function useSearch() {
-  const [text, setText] = useState('');
-  const [words, setWords] = useState('');
+export function useSearch(start = '') {
+  const [text, setText] = useState(start);
+  const [words, setWords] = useState(start);
   useEffect(() => {
     const timer = setTimeout(() => setWords(text.trim()), 300);
     return () => clearTimeout(timer);

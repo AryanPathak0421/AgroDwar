@@ -18,7 +18,7 @@ export class CatalogService {
       await Promise.all([
         db.service.findMany({ ...inOrder, omit: hidden }),
         db.product.findMany({ ...inOrder, omit: hidden }),
-        db.machine.findMany({ ...inOrder, omit: hidden }),
+        db.machine.findMany({ ...inOrder, omit: { ...hidden, vendorId: true, checked: true } }),
         db.plan.findMany({ ...inOrder, omit: hidden }),
         db.spray.findMany({ ...inOrder, omit: hidden }),
         db.coupon.findMany({
