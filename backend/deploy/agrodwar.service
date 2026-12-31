@@ -1,0 +1,25 @@
+# /etc/systemd/system/agrodwar.service
+[Unit]
+Description=Agro Dwar API (port 5481)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# A user of its own that exists only while this runs. Uploaded photos: /var/lib/agrodwar/uploads
+DynamicUser=yes
+StateDirectory=agrodwar
+WorkingDirectory=/var/lib/agrodwar
+# DATABASE_URL and OTP_SECRET; only root can read the file.
+EnvironmentFile=/opt/agroDwar/backend.env
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=5481
+ExecStart=/usr/bin/node --max-old-space-size=256 /opt/agroDwar/backend/dist/main.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=450M
+CPUWeight=50
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

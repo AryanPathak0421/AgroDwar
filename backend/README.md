@@ -90,3 +90,17 @@ Edit `prisma/schema.prisma`, then run `npx prisma migrate dev --name what-change
 Put the connection string of the Neon branch into `backend/.env.neon` as `DATABASE_URL='...'`; git ignores
 that file. `npm run neon -- dev` then runs the server on that database, `npm run neon -- admin:create`
 makes an admin there. Without `neon` every command uses the database on this computer.
+
+## On the server
+
+The admin panel runs at https://agrototal.in/admin/. Everything is in `/opt/agroDwar`:
+`backend/` (`dist`, `package.json`, `package-lock.json`, `node_modules`), `frontend/admin/` (the
+built panel) and `backend.env` (`DATABASE_URL` and `OTP_SECRET`, readable by root only).
+The service and the nginx site are in `deploy/`.
+
+To update it: `npm run build` and `npm run admin:build` here, copy `dist` and
+`../frontend/dist` over, run `npm ci --omit=dev --ignore-scripts` there if the packages
+changed, then `systemctl restart agrodwar`. Run new migrations first, with `npm run neon -- migrate`.
+
+Only the admin calls are open to the internet. Customers cannot log in there until an SMS
+gateway is added in `src/auth/sms.service.ts`.

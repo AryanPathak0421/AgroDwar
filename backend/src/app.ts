@@ -11,6 +11,8 @@ import { pipe } from './validation.js';
 
 export async function createApp(logger?: LogLevel[]) {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger, abortOnError: false });
+  // nginx on the same computer passes on the visitor's address; the request limits count by it.
+  app.set('trust proxy', 'loopback');
   app.use(helmet());
   app.useBodyParser('raw', { type: 'image/*', limit: '3mb' });
   app.useStaticAssets(UPLOADS, { prefix: '/photos/', index: false, maxAge: '30d' });
