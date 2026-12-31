@@ -1,9 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { codeOf, isDone, isOpen, KINDS, statusOf, STEPS } from '../bookings/rules.js';
+import { codeOf, isDone, isOpen, KINDS, statusOf, STEPS, today } from '../bookings/rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
 import { PAGE } from './admin-bookings.service.js';
-import type { CustomersDto, PageDto, PayoutDto, PeriodDto, ReplyDto, RequestsDto, SettingsDto } from './admin.dto.js';
+import type { CustomersDto, PageDto, PayoutDto, PeriodDto, ReplyDto, RequestsDto, SettingsDto, TrendsDto } from './admin.dto.js';
 
 const DAY = 24 * 3600 * 1000;
 const short = { select: { id: true, name: true } } as const;
@@ -16,6 +16,22 @@ const done: Prisma.BookingWhereInput = {
 /** What the vendor gets of a finished booking: without the deposit and the commission. */
 const share = (b: { total: number; deposit: number; commission: number }) =>
   Math.round(((b.total - b.deposit) * (100 - b.commission)) / 100);
+
+/** The day in India of a moment, such as "2027-01-31". */
+const dayOf = (at: Date) => new Date(at.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+/** Names and pieces of an order. A deleted product has only the name that is in the booking. */
+function soldIn(b: { items: Prisma.JsonValue; details: Prisma.JsonValue }, names: Map<string, string>) {
+  const items = Object.entries((b.items ?? {}) as Record<string, number>);
+  if (items.every(([id]) => names.has(id))) {
+    return items.map(([id, n]) => [names.get(id)!, n] as const);
+  }
+  return (b.details as [string, string][]).flatMap(([line]) => {
+    const [, name, n] = /^(.+) x (\d+)$/.exec(line) ?? [];
+    return name ? [[name, Number(n)] as const] : [];
+  });
+}
+const topTen = (sold: Map<string, number>) =>
+  [...sold].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, count]) => ({ name, count }));
 
 @Injectable()
 export class AdminOverviewService {
@@ -56,6 +72,55 @@ export class AdminOverviewService {
       customers, newCustomers, products, services, machines, soldOut, booked, bookings, waiting, vendors,
       received: sum('received'),
       refunded: sum('refund'),
+    };
+  }
+
+  /** What the charts show. Every day is there, also one without anything. */
+  async trends({ days }: TrendsDto) {
+    const start = new Date(new Date(`${today()}T00:00:00+05:30`).getTime() - (days - 1) * DAY);
+    const [bookings, money, products, groups] = await Promise.all([
+      this.prisma.booking.findMany({
+        where: { createdAt: { gte: start } },
+        select: { kind: true, step: true, cancelled: true, items: true, details: true, createdAt: true },
+      }),
+      this.prisma.payment.findMany({
+        where: { at: { gte: start }, kind: { in: ['received', 'refund'] } },
+        select: { kind: true, amount: true, at: true },
+      }),
+      this.prisma.product.findMany(short),
+      this.prisma.product.groupBy({ by: ['group'], where: { active: true }, _count: true }),
+    ]);
+    const list = Array.from({ length: days }, (_, i) => ({
+      day: dayOf(new Date(start.getTime() + i * DAY)), bookings: 0, received: 0, refunded: 0,
+    }));
+    const byDay = new Map(list.map(d => [d.day, d]));
+    const states = { done: 0, open: 0, new: 0, cancelled: 0 };
+    const kinds = new Map(KINDS.map(kind => [kind as string, 0]));
+    const names = new Map(products.map(p => [p.id, p.name]));
+    const sold = new Map<string, number>();
+    for (const b of bookings) {
+      const day = byDay.get(dayOf(b.createdAt));
+      if (day) {
+        day.bookings++;
+      }
+      states[b.cancelled ? 'cancelled' : isDone(b) ? 'done' : b.step === 0 ? 'new' : 'open']++;
+      kinds.set(b.kind, (kinds.get(b.kind) ?? 0) + 1);
+      if (b.items && !b.cancelled) {
+        soldIn(b, names).forEach(([name, n]) => sold.set(name, (sold.get(name) ?? 0) + n));
+      }
+    }
+    for (const p of money) {
+      const day = byDay.get(dayOf(p.at));
+      if (day) {
+        day[p.kind === 'refund' ? 'refunded' : 'received'] += p.amount;
+      }
+    }
+    return {
+      days: list,
+      states,
+      kinds: [...kinds].map(([kind, count]) => ({ kind, count })),
+      top: topTen(sold).slice(0, 6),
+      groups: groups.map(g => ({ name: g.group, count: g._count })).sort((a, b) => b.count - a.count),
     };
   }
 
@@ -183,13 +248,12 @@ export class AdminOverviewService {
       this.prisma.product.findMany(short),
     ]);
     const sum = (kind: string) => money.find(m => m.kind === kind)?._sum.amount ?? 0;
+    const names = new Map(products.map(p => [p.id, p.name]));
     const sold = new Map<string, number>();
     const add = (name: string, n: number) => sold.set(name, (sold.get(name) ?? 0) + n);
     for (const b of bookings.filter(b => !b.cancelled)) {
       if (b.items) {
-        for (const [id, n] of Object.entries(b.items as Record<string, number>)) {
-          add(products.find(p => p.id === id)?.name ?? id, n);
-        }
+        soldIn(b, names).forEach(([name, n]) => add(name, n));
       } else if (b.kind !== 'b2b') {
         add(b.title, 1);
       }
@@ -212,7 +276,7 @@ export class AdminOverviewService {
           commission: kept.filter(isDone).reduce((n, b) => n + b.total - b.deposit - share(b), 0),
         };
       }),
-      top: [...sold].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, count]) => ({ name, count })),
+      top: topTen(sold),
       rows: bookings.map(b => ({
         id: codeOf(b.number),
         createdAt: b.createdAt,

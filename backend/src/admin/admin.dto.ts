@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsInt, IsISO8601, IsNumber, IsOptional,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsNumber, IsOptional,
   IsString, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
 import { KINDS, METHODS, VENDOR_KINDS } from '../bookings/rules.js';
@@ -45,6 +45,12 @@ export class BookingsDto extends CustomersDto {
 export class RequestsDto extends PageDto {
   @OneOf('Status', ['', 'waiting', 'answered'])
   state: string = '';
+}
+/** The charts of the dashboard: so many days, today included. */
+export class TrendsDto {
+  @Type(() => Number)
+  @IsIn([7, 30, 90], { message: 'Choose 7, 30 or 90 days' })
+  days: number = 30;
 }
 export class PeriodDto {
   @Matches(DAY, { message: 'Choose the first day' })

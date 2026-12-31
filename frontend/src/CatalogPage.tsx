@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, Item, Kind } from './api';
 import { rupees } from './common';
 import { kinds } from './fields';
@@ -7,6 +7,36 @@ import Photo from './Photo';
 
 const byOrder = (a: Item, b: Item) =>
   Number(a.position) - Number(b.position) || (a.id < b.id ? -1 : 1);
+
+/** Asks before something is deleted for good. */
+function AskDelete({ item, busy, onHide, onDelete, onClose }: {
+  item: Item; busy: boolean; onHide: () => void; onDelete: () => void; onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  return (
+    <dialog
+      ref={dialog} className="ask" aria-labelledby="ask-title" aria-describedby="ask-text"
+      onCancel={event => {
+        event.preventDefault();
+        if (!busy) {
+          onClose();
+        }
+      }}
+    >
+      <h2 id="ask-title">Delete {item.name}?</h2>
+      <p id="ask-text">
+        It goes away for good and cannot be brought back. Bookings already made keep its name and price.
+        {item.active && ' If it may come back, hide it from the app instead.'}
+      </p>
+      <div className="answers">
+        <button className="outline" disabled={busy} onClick={onClose} autoFocus>Cancel</button>
+        {item.active && <button className="outline" disabled={busy} onClick={onHide}>Hide instead</button>}
+        <button className="danger solid" disabled={busy} onClick={onDelete}>{busy ? 'Please wait' : 'Delete'}</button>
+      </div>
+    </dialog>
+  );
+}
 
 type Props = {
   kind: Kind;
@@ -23,6 +53,7 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
   const [group, setGroup] = useState('');
   const [state, setState] = useState(status);
   const [open, setOpen] = useState<Item | 'new' | null>(null);
+  const [asked, setAsked] = useState<Item | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
 
@@ -82,6 +113,22 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
       fail(error);
     } finally {
       setSaving(null);
+    }
+  };
+
+  const remove = async (item: Item) => {
+    setSaving(item.id);
+    setMessage(null);
+    try {
+      await api.remove(kind, item.id);
+      setAll(now => now && now.filter(x => x.id !== item.id));
+      setMessage({ text: `${item.name} deleted` });
+    } catch (error) {
+      load();
+      fail(error);
+    } finally {
+      setSaving(null);
+      setAsked(null);
     }
   };
 
@@ -177,11 +224,23 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
                 </td>
                 <td className="edit">
                   <button className="outline" aria-label={`Edit ${x.name}`} onClick={() => setOpen(x)}>Edit</button>
+                  {info.canDelete && (
+                    <button className="outline danger" aria-label={`Delete ${x.name}`} disabled={saving !== null} onClick={() => setAsked(x)}>Delete</button>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {asked && (
+        <AskDelete
+          item={asked}
+          busy={saving !== null}
+          onClose={() => setAsked(null)}
+          onDelete={() => remove(asked)}
+          onHide={() => flip(asked, 'active', `${asked.name}: ${shown.no}`).then(() => setAsked(null))}
+        />
       )}
       {open && (
         <ItemForm

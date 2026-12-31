@@ -308,7 +308,7 @@ test('customers, strangers and other websites cannot use the admin calls', async
   const { token } = await logIn('9000000020');
   for (const [method, path] of [
     ['GET', '/dashboard'], ['GET', '/customers'], ['GET', '/lists/products'], ['POST', '/lists/products'],
-    ['PUT', '/lists/products/areca'], ['GET', '/lists/vendors'], ['POST', '/photos'], ['GET', '/bookings?kinds=order'],
+    ['PUT', '/lists/products/areca'], ['DELETE', '/lists/products/areca'], ['GET', '/trends'], ['GET', '/lists/vendors'], ['POST', '/photos'], ['GET', '/bookings?kinds=order'],
     ['GET', '/bookings/1001'], ['POST', '/bookings/1001/step'], ['POST', '/bookings/1001/vendor'],
     ['POST', '/bookings/1001/visit'], ['POST', '/bookings/1001/quote'], ['POST', '/bookings/1001/cancel'],
     ['POST', '/bookings/1001/payment'], ['GET', '/payments'], ['POST', '/payouts'], ['GET', '/reviews'],
@@ -357,6 +357,33 @@ test('an admin adds and changes items; the app sees it', async () => {
     }
   }
   assert.equal((await admin('PUT', '/lists/products/none', { ...cheaper.body }, cookie)).status, 404);
+});
+
+test('a deleted product is gone, stays gone and keeps its name in reports', async () => {
+  const c = await customer('9000000033');
+  const a = await boss('del@example.com');
+  const { body: item } = await a.post('/lists/products', { ...fern, name: 'Short Lived' });
+  assert.equal((await c.book('order', { items: { [item.id]: 2, snake: 1 }, total: item.price * 2 + 449 })).status, 201);
+  assert.equal((await a.del(`/lists/products/${item.id}`)).status, 204);
+  assert.equal((await a.del(`/lists/products/${item.id}`)).status, 404);
+  assert.equal((await a.del('/lists/services/lawn')).status, 400);
+  assert.ok(!(await call('GET', '/catalog')).body.products.some(p => p.id === item.id));
+  assert.equal((await c.first()).title, 'Short Lived and 1 more');
+  assert.equal((await c.book('order', { items: { [item.id]: 1 }, total: item.price })).status, 409);
+
+  const trends = await a.get('/trends?days=7');
+  assert.equal(trends.days.length, 7);
+  assert.equal(trends.days.at(-1).day, new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));
+  assert.equal(trends.days.reduce((n, d) => n + d.bookings, 0), await db.booking.count());
+  assert.equal(Object.values(trends.states).reduce((n, x) => n + x, 0), await db.booking.count());
+  assert.equal(trends.top.find(x => x.name === 'Short Lived').count, 2);
+  assert.equal((await a.get('/trends?days=5000')).statusCode, 400);
+
+  // Starting the server fills empty tables only.
+  const areca = await db.product.delete({ where: { id: 'areca' } });
+  execFileSync(process.execPath, ['dist/seed.js']);
+  assert.equal(await db.product.findUnique({ where: { id: 'areca' } }), null);
+  await db.product.create({ data: areca });
 });
 
 test('wrong item details are refused with a clear sentence', async () => {
@@ -438,6 +465,7 @@ async function boss(email) {
     get: async path => (await admin('GET', path, null, cookie)).body,
     post: (path, body = {}) => admin('POST', path, body, cookie),
     put: (path, body) => admin('PUT', path, body, cookie),
+    del: path => admin('DELETE', path, null, cookie),
   };
 }
 const num = id => Number(id.slice(2));

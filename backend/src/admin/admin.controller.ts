@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Put, Query, Req, Res, UseGuards,
+  Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Put, Query, Req, Res, UseGuards,
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -14,7 +14,7 @@ import { AdminCatalogService } from './admin-catalog.service.js';
 import { AdminOverviewService } from './admin-overview.service.js';
 import {
   AssignDto, BookingsDto, CancelDto, CustomersDto, LoginDto, PageDto, PaymentDto, PayoutDto, PeriodDto,
-  QuoteDto, ReplyDto, RequestsDto, SettingsDto, StepDto, VisitDto,
+  QuoteDto, ReplyDto, RequestsDto, SettingsDto, StepDto, TrendsDto, VisitDto,
 } from './admin.dto.js';
 
 // Scripts cannot read it, other sites cannot use it, and it goes to these calls only.
@@ -72,6 +72,10 @@ export class AdminController {
   dashboard() {
     return this.overview.dashboard();
   }
+  @Get('trends')
+  trends(@Query() query: TrendsDto) {
+    return this.overview.trends(query);
+  }
 
   @Get('customers')
   customers(@Query() query: CustomersDto) {
@@ -91,6 +95,11 @@ export class AdminController {
   @Put('lists/:list/:id')
   change(@Param('list') list: string, @Param('id') id: string, @Body() body: object) {
     return this.catalog.change(list, id, body);
+  }
+  @Delete('lists/:list/:id')
+  @HttpCode(204)
+  remove(@Param('list') list: string, @Param('id') id: string) {
+    return this.catalog.remove(list, id);
   }
   @Post('photos')
   savePhoto(@Req() request: Request) {

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, BookingKind, Dashboard as Data } from './api';
 import { rupees } from './common';
+import { sections } from './sections';
+import { Icon } from './Sidebar';
+import Trends from './Trends';
 
 function Attention({ title, none, items, href }: { title: string; none: string; items: Data['soldOut']; href: string }) {
   return (
@@ -20,7 +23,10 @@ function Attention({ title, none, items, href }: { title: string; none: string; 
 
 const card = (x: { id: string; title: string; n: number | string; note: string }) => (
   <a key={x.id} href={`#${x.id}`} className="panel">
-    <span>{x.title}</span>
+    <span className="card-title">
+      <i><Icon lines={sections.find(s => s.id === x.id.split('/')[0])!.icon} /></i>
+      {x.title}
+    </span>
     <strong>{x.n.toLocaleString('en-IN')}</strong>
     <small>{x.note}</small>
   </a>
@@ -48,11 +54,11 @@ export default function Dashboard({ onLoggedOut }: { onLoggedOut: () => void }) 
   return (
     <main>
       <h1>Dashboard</h1>
-      <p role="alert" className="message bad">{error}</p>
+      {error && <p role="alert" className="message bad">{error}</p>}
       {data && (
         <>
           <h2 className="block-title">Not finished yet</h2>
-          <div className="counts">
+          <div className="counts three">
             {[
               work('bookings', 'Service bookings', ['service', 'amc', 'b2b']),
               work('orders', 'Product orders', ['order']),
@@ -62,6 +68,7 @@ export default function Dashboard({ onLoggedOut }: { onLoggedOut: () => void }) 
               { id: 'vendors/hidden', title: 'Vendors', n: data.vendors, note: 'Not approved' },
             ].map(card)}
           </div>
+          <Trends onLoggedOut={onLoggedOut} />
           <h2 className="block-title">Overview</h2>
           <div className="counts">
             {[

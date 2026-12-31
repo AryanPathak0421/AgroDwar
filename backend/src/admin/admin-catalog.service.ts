@@ -92,6 +92,17 @@ export class AdminCatalogService {
     return row;
   }
 
+  /** For good. Bookings keep the name and price they were made with. */
+  async remove(list: string, id: string) {
+    if (this.known(list) !== 'products') {
+      throw new BadRequestException('Only products can be deleted. Hide this instead');
+    }
+    const { count } = await this.prisma.product.deleteMany({ where: { id } });
+    if (count === 0) {
+      throw new NotFoundException('This item was not found');
+    }
+  }
+
   async savePhoto(photo: unknown) {
     if (!Buffer.isBuffer(photo)) {
       throw new BadRequestException('Choose a JPG, PNG or WebP photo');

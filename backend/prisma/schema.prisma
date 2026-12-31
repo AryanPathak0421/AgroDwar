@@ -75,7 +75,7 @@ model OtpCode {
 
 /// What the app sells. Prices are whole rupees. `position` is the order in lists,
 /// `home` the place in the row on Home (null: not there), `photo` the name of a photo
-/// inside the app or an https address. Switch `active` off instead of deleting a row.
+/// inside the app or an https address. Only products can be deleted; the rest is hidden with `active`.
 model Service {
   id        String   @id
   name      String

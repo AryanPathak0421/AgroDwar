@@ -1,4 +1,5 @@
-// Adds the starting catalog. Rows that are already there keep their changes.
+// Fills empty tables with the starting catalog. A table with rows is left alone, so what an
+// admin changed stays changed and what was deleted stays deleted.
 import { readFileSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { config } from './config.js';
@@ -11,11 +12,13 @@ const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: config.databaseUrl }),
 });
 const skipDuplicates = true;
+/** The rows, or none when the table has some already. */
+const fresh = async <T>(table: { count(): Promise<number> }, rows: T[]) => ((await table.count()) ? [] : rows);
 const added = await prisma.$transaction([
-  prisma.service.createMany({ data: placed(services), skipDuplicates }),
-  prisma.product.createMany({ data: placed(products), skipDuplicates }),
+  prisma.service.createMany({ data: await fresh(prisma.service, placed(services)), skipDuplicates }),
+  prisma.product.createMany({ data: await fresh(prisma.product, placed(products)), skipDuplicates }),
   prisma.machine.createMany({
-    data: placed(machines).map(({ rates, ...machine }) => ({
+    data: (await fresh(prisma.machine, placed(machines))).map(({ rates, ...machine }) => ({
       ...machine,
       rateHour: rates.Hour,
       rateDay: rates.Day,
@@ -24,14 +27,14 @@ const added = await prisma.$transaction([
     })),
     skipDuplicates,
   }),
-  prisma.plan.createMany({ data: placed(plans), skipDuplicates }),
-  prisma.spray.createMany({ data: placed(sprays), skipDuplicates }),
+  prisma.plan.createMany({ data: await fresh(prisma.plan, placed(plans)), skipDuplicates }),
+  prisma.spray.createMany({ data: await fresh(prisma.spray, placed(sprays)), skipDuplicates }),
   prisma.coupon.createMany({
-    data: placed(coupons).map(c => ({ ...c, id: c.name.toLowerCase() })),
+    data: (await fresh(prisma.coupon, placed(coupons))).map(c => ({ ...c, id: c.name.toLowerCase() })),
     skipDuplicates,
   }),
-  prisma.banner.createMany({ data: placed(banners), skipDuplicates }),
-  prisma.faq.createMany({ data: placed(faqs), skipDuplicates }),
+  prisma.banner.createMany({ data: await fresh(prisma.banner, placed(banners)), skipDuplicates }),
+  prisma.faq.createMany({ data: await fresh(prisma.faq, placed(faqs)), skipDuplicates }),
   prisma.settings.createMany({ data: [{ id: 1, ...settings }], skipDuplicates }),
 ]);
 await prisma.$disconnect();

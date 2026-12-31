@@ -32,6 +32,13 @@ export type Dashboard = {
   received: number;
   refunded: number;
 };
+export type Trends = {
+  days: { day: string; bookings: number; received: number; refunded: number }[];
+  states: { done: number; open: number; new: number; cancelled: number };
+  kinds: { kind: BookingKind; count: number }[];
+  top: { name: string; count: number }[];
+  groups: { name: string; count: number }[];
+};
 export type Page<T> = { total: number; rows: T[] };
 export type Customer = {
   id: string;
@@ -173,11 +180,13 @@ export const api = {
     request<{ email: string }>('POST', '/login', { email, password }),
   logOut: () => request<void>('POST', '/logout'),
   dashboard: () => request<Dashboard>('GET', '/dashboard'),
+  trends: (days: number) => request<Trends>('GET', '/trends' + ask({ days })),
   customers: (q: string, page: number) => request<Page<Customer>>('GET', '/customers' + ask({ q, page })),
   list: (kind: Kind) => request<Item[]>('GET', `/lists/${kind}`),
   add: (kind: Kind, item: object) => request<Item>('POST', `/lists/${kind}`, item),
   change: (kind: Kind, id: string, item: object) =>
     request<Item>('PUT', `/lists/${kind}/${encodeURIComponent(id)}`, item),
+  remove: (kind: Kind, id: string) => request<void>('DELETE', `/lists/${kind}/${encodeURIComponent(id)}`),
   bookings: (kinds: string, state: string, q: string, page: number) =>
     request<Page<BookingRow>>('GET', '/bookings' + ask({ kinds, state, q, page })),
   booking: (number: number) => request<Booking>('GET', `/bookings/${number}`),

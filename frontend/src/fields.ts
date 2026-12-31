@@ -36,6 +36,8 @@ export type KindInfo = {
   price?: string;
   /** Has a photo. */
   photo?: boolean;
+  /** Can be deleted for good, not only hidden. */
+  canDelete?: boolean;
   /** Under the name, and in the second column. */
   note: (x: Item) => string;
   side: { label: string; text: (x: Item) => string };
@@ -50,6 +52,7 @@ export const kinds: Record<Kind, KindInfo> = {
     title: 'Products',
     one: 'product',
     photo: true,
+    canDelete: true,
     note: x => String(x.note),
     side: { label: 'Category', text: x => String(x.group) },
     stock: { key: 'soldOut', yes: false, label: 'In stock', no: 'Out of stock' },
