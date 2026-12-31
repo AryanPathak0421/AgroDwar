@@ -26,6 +26,15 @@ if (otpSecret.length < 32) {
   throw new Error('OTP_SECRET must have at least 32 characters.');
 }
 
+const razorpayId = process.env.RAZORPAY_KEY_ID || null;
+const razorpaySecret = process.env.RAZORPAY_KEY_SECRET || null;
+if (!razorpayId !== !razorpaySecret) {
+  throw new Error('Set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, or none.');
+}
+if (production && razorpayId?.startsWith('rzp_test_')) {
+  throw new Error('With Razorpay test keys bookings look paid without money. Use live keys in production.');
+}
+
 export const config = {
   production,
   /** In development only this computer can reach the server, because the test OTP opens every account. */
@@ -34,6 +43,15 @@ export const config = {
   databaseUrl: required('DATABASE_URL'),
   otpSecret,
   otpTestCode,
+  /** Null: the app does not offer online payment. The secret never leaves the server. */
+  razorpay:
+    razorpayId && razorpaySecret
+      ? {
+          id: razorpayId,
+          secret: razorpaySecret,
+          url: process.env.RAZORPAY_URL ?? 'https://api.razorpay.com/v1',
+        }
+      : null,
   /** Login requests allowed per minute from one internet address. */
   authPerMinute: Number(process.env.AUTH_PER_MINUTE ?? 10),
 };

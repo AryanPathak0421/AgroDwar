@@ -1,9 +1,9 @@
 import React, { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState as Phone } from 'react-native';
-import type { Booking, TeamRequest, Topic } from '../data/bookings';
+import { Booking, TeamRequest, Topic, totalOf } from '../data/bookings';
 import {
   AccountKind, Activity, Address, AddressInput, api, ApiError, BookingInput, isActivity, LoginEnded, Me,
-  PaymentInput, QuoteAnswer,
+  PaymentInput, PaymentOrder, QuoteAnswer,
 } from '../api';
 import { useCatalog } from './Catalog';
 import { emptyState, SavedState, saveState } from './storage';
@@ -36,6 +36,9 @@ type AppState = {
   /** Books at the chosen address and returns the id. The same `key` never books twice. */
   book: (input: BookingInput, key: string, payment?: PaymentInput) => Promise<string>;
   cancelBooking: (id: string) => Promise<void>;
+  startPayment: (id: string) => Promise<PaymentOrder | undefined>;
+  /** Asks how the payment went; true when nothing is left to pay. */
+  checkPayment: (id: string) => Promise<boolean>;
   answerQuote: (id: string, answer: QuoteAnswer) => Promise<void>;
   review: (id: string, rating: number, text: string) => Promise<void>;
   /** Asks the server for news about bookings and requests. Stays silent without internet. */
@@ -255,6 +258,18 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
     },
     [act],
   );
+  const startPayment = useCallback(
+    async (id: string) => (await act(login => api.startPayment(login, id))).order,
+    [act],
+  );
+  const checkPayment = useCallback(
+    async (id: string) => {
+      const answer = await act(login => api.checkPayment(login, id));
+      const booking = answer.bookings.find(b => b.id === id);
+      return !!booking && booking.paid >= totalOf(booking);
+    },
+    [act],
+  );
   const answerQuote = useCallback(
     async (id: string, answer: QuoteAnswer) => {
       await act(login => api.answerQuote(login, id, answer));
@@ -312,6 +327,8 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
       bookings,
       book,
       cancelBooking,
+      startPayment,
+      checkPayment,
       answerQuote,
       review,
       refresh,
@@ -324,7 +341,7 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
     [
       name, kind, mobile, addresses, usedAddress, cart, wishlist, bookings, requests, seen,
       logIn, saveProfile, addAddress, selectAddress, removeAddress, setQuantity, addToCart, clearCart, toggleWish,
-      book, cancelBooking, answerQuote, review, refresh, sendRequest, logOut, product,
+      book, cancelBooking, startPayment, checkPayment, answerQuote, review, refresh, sendRequest, logOut, product,
     ],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;

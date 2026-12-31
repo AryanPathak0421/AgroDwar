@@ -14,6 +14,10 @@ const env = {
   OTP_SECRET: 'only-for-tests-only-for-tests-only-for-tests',
   OTP_TEST_CODE: '1234',
   AUTH_PER_MINUTE: '1000',
+  // A stand-in for Razorpay, see test/api.test.mjs.
+  RAZORPAY_KEY_ID: 'rzp_test_only',
+  RAZORPAY_KEY_SECRET: 'only-for-tests',
+  RAZORPAY_URL: 'http://127.0.0.1:5443',
 };
 const run = args => spawnSync(process.execPath, args, { stdio: 'inherit', env }).status ?? 1;
 const prisma = 'node_modules/prisma/build/index.js';

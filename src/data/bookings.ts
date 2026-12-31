@@ -99,3 +99,7 @@ export const TOPICS: Record<Topic, { title: string; hint: string; after: string 
 
 export const requestLine = (r: TeamRequest) =>
   [r.bookingId, dateLabel(new Date(r.createdAt))].filter(Boolean).join(', ');
+
+/** Rupees that can be paid now; a quotation is paid after it is approved. */
+export const dueOf = (b: Booking) =>
+  b.cancelled || (b.kind === 'b2b' && b.step <= QUOTED) ? 0 : Math.max(0, totalOf(b) - b.paid);

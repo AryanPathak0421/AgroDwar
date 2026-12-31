@@ -64,7 +64,10 @@ sets a new password and ends the old logins. After changing the code in `admin/`
 Items are hidden, not deleted, because bookings point to them. Added photos are kept in
 `uploads/`; include that folder in backups, or move it to cloud storage before going live.
 
-Money is only written down in the panel: the app has no payment gateway. Notices appear under
+Online payment works when both `RAZORPAY_` keys are set in `.env`; keys that start with `rzp_test_`
+move no real money. The server makes the order and asks Razorpay itself whether it was paid, also
+every minute for payments of the last day, so the app is never trusted. Cash, refunds and payouts
+are only written down in the panel. Notices appear under
 Updates in the app; phones do not ring.
 
 `npm run seed` adds the starting catalog and never overwrites changes (`npm run dev` runs

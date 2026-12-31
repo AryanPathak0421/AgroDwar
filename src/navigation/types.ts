@@ -17,7 +17,7 @@ export type RootStackParamList = {
   Machine: { id: string };
   Drone: undefined;
   Business: undefined;
-  Done: { id: string };
+  Done: { id: string; pay?: boolean };
   Booking: { id: string };
   Request: { topic: Topic; bookingId?: string };
   Payments: undefined;

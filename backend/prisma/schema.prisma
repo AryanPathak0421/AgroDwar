@@ -309,6 +309,7 @@ model Booking {
   events      BookingEvent[]
   visits      Visit[]
   payments    Payment[]
+  paymentOrders PaymentOrder[]
   requests    SupportRequest[]
 
   @@unique([userId, key])
@@ -350,12 +351,30 @@ model Payment {
   booking       Booking? @relation(fields: [bookingNumber], references: [number])
   vendorId      String?
   vendor        Vendor?  @relation(fields: [vendorId], references: [id])
-  /// Email of the admin.
+  /// Email of the admin, or "Razorpay".
   by            String
+  /// Id of the payment at Razorpay; the same one is never counted twice.
+  gatewayId     String?  @unique
   at            DateTime @default(now()) @db.Timestamptz
 
   @@index([bookingNumber])
   @@index([at])
+}
+
+/// An online payment that was started; Razorpay calls it an order.
+model PaymentOrder {
+  id            String   @id
+  /// RAZORPAY_KEY_ID that it was made with.
+  keyId         String
+  bookingNumber Int
+  booking       Booking  @relation(fields: [bookingNumber], references: [number], onDelete: Cascade)
+  /// Rupees.
+  amount        Int
+  paid          Boolean  @default(false)
+  createdAt     DateTime @default(now()) @db.Timestamptz
+
+  @@index([bookingNumber])
+  @@index([paid, createdAt])
 }
 
 model SupportRequest {

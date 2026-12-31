@@ -1,19 +1,55 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { createApp } from '../dist/app.js';
 import { hashPassword } from '../dist/admin/password.js';
 import { PrismaService } from '../dist/prisma.service.js';
 
+/** Answers like Razorpay: `gateway.pay(order, change)` is a customer who pays. */
+const gateway = {
+  orders: new Map(),
+  made: 0,
+  down: false,
+  pay(id, change) {
+    const order = gateway.orders.get(id);
+    order.payments.push({ id: `pay_${id}_${order.payments.length}`, status: 'captured', amount: order.amount, currency: 'INR', method: 'upi', ...change });
+  },
+};
+const fake = createServer(async (request, response) => {
+  let text = '';
+  for await (const part of request) text += part;
+  const right = request.headers.authorization === `Basic ${Buffer.from('rzp_test_only:only-for-tests').toString('base64')}`;
+  const [, what, id, action] = request.url.split('/');
+  let answer;
+  if (right && !gateway.down) {
+    if (what === 'orders' && !id) {
+      answer = { id: `order_${++gateway.made}`, ...JSON.parse(text), payments: [] };
+      gateway.orders.set(answer.id, answer);
+    } else if (what === 'orders') {
+      answer = { items: gateway.orders.get(id)?.payments ?? [] };
+    } else if (action === 'capture') {
+      answer = [...gateway.orders.values()].flatMap(o => o.payments).find(p => p.id === id);
+      answer.status = 'captured';
+    }
+  }
+  response.writeHead(answer ? 200 : 500, { 'content-type': 'application/json' }).end(JSON.stringify(answer ?? {}));
+});
+
 let app, db, base;
 before(async () => {
+  await new Promise(done => fake.listen(5443, '127.0.0.1', done));
   app = await createApp(['error']);
   await app.listen(0, '127.0.0.1');
   base = `${await app.getUrl()}/v1`;
   db = app.get(PrismaService);
 });
-after(() => app.close());
+after(async () => {
+  await app.close();
+  fake.closeAllConnections();
+  fake.close();
+});
 
 async function call(method, path, body, token) {
   const response = await fetch(base + path, {
@@ -180,7 +216,8 @@ test('at most 20 addresses, also when sent together', async () => {
 test('the catalog is open to all and starts the same as in the app', async () => {
   const { status, body } = await call('GET', '/catalog');
   assert.equal(status, 200);
-  assert.deepEqual(body, JSON.parse(readFileSync('prisma/catalog.json', 'utf8')));
+  const first = JSON.parse(readFileSync('prisma/catalog.json', 'utf8'));
+  assert.deepEqual(body, { ...first, settings: { ...first.settings, payOnline: true } });
 });
 
 test('catalog changes show up, and seeding again keeps them', async () => {
@@ -625,4 +662,71 @@ test('the last plan stays in the app', async () => {
   }
   assert.deepEqual(results, [...plans.slice(1).map(() => 200), 400]);
   await db.plan.updateMany({ data: { active: true } });
+});
+
+test('online payment: only what Razorpay confirms counts, and only once', async () => {
+  const c = await customer('9000000050');
+  const other = await customer('9000000051');
+  const a = await boss('n@example.com');
+  const { id } = (await c.book('order', { items: { snake: 1 }, total: 498 })).body;
+  const start = () => c.post(`/bookings/${id}/pay`);
+  const check = () => c.post(`/bookings/${id}/pay/check`);
+
+  const { status, body } = await start();
+  assert.equal(status, 200);
+  assert.deepEqual(body.order, {
+    id: body.order.id, key: 'rzp_test_only', amount: 49800, name: 'Customer 50', mobile: '9000000050',
+  });
+  assert.ok(!JSON.stringify(body).includes('only-for-tests'));
+  assert.equal(gateway.orders.get(body.order.id).receipt, id);
+  // The payment page was closed: nothing is paid, and the next try uses the same order.
+  assert.equal((await check()).body.bookings[0].paid, 0);
+  assert.equal((await start()).body.order.id, body.order.id);
+  gateway.pay(body.order.id, { status: 'failed' });
+  assert.equal((await check()).body.bookings[0].paid, 0);
+
+  assert.equal((await other.post(`/bookings/${id}/pay`)).status, 404);
+  assert.equal((await other.post(`/bookings/${id}/pay/check`)).status, 404);
+  assert.equal((await call('POST', `/bookings/${id}/pay`)).status, 401);
+
+  gateway.pay(body.order.id, { status: 'authorized', method: 'card' });
+  gateway.down = true;
+  assert.equal((await check()).status, 503);
+  gateway.down = false;
+  const checks = await Promise.all([check(), check(), check()]);
+  assert.ok(checks.every(r => r.status === 200));
+  const paid = (await check()).body.bookings[0];
+  assert.equal(paid.paid, 498);
+  assert.equal(paid.payment, 'Card');
+  assert.deepEqual(paid.history.map(h => h.text), ['Payment of ₹498 received']);
+  assert.equal((await start()).body.order, undefined);
+  const seen = await a.get(`/bookings/${num(id)}`);
+  assert.deepEqual(seen.payments.map(p => [p.by, p.method, p.amount]), [['Razorpay', 'Card', 498]]);
+});
+
+test('online payment: orders of other keys do not block a new one', async () => {
+  const c = await customer('9000000053');
+  const { id } = (await c.book('order', { items: { snake: 1 }, total: 498 })).body;
+  const old = (await c.post(`/bookings/${id}/pay`)).body.order.id;
+  await db.paymentOrder.update({ where: { id: old }, data: { keyId: 'rzp_test_before' } });
+  assert.equal((await c.post(`/bookings/${id}/pay/check`)).status, 200);
+  assert.notEqual((await c.post(`/bookings/${id}/pay`)).body.order.id, old);
+});
+
+test('online payment: part of a bill, cancelled bookings and quotations', async () => {
+  const c = await customer('9000000052');
+  const a = await boss('o@example.com');
+  const { id } = (await c.book('order', { items: { snake: 1 }, total: 498 })).body;
+  await a.post(`/bookings/${num(id)}/payment`, { kind: 'received', amount: 98, method: 'Cash', note: '' });
+  assert.equal((await c.post(`/bookings/${id}/pay`)).body.order.amount, 40000);
+  await c.post(`/bookings/${id}/cancel`);
+  assert.equal((await c.post(`/bookings/${id}/pay`)).body.order, undefined);
+
+  const project = (await c.book('b2b', { need: 'Garden project', place: 'Hotel', detail: 'Lawn', visit: true })).body.id;
+  const path = `/bookings/${num(project)}`;
+  await a.post(`${path}/step`, { from: 0 });
+  await a.post(`${path}/quote`, { bill: [{ label: 'Work', amount: 9000 }], note: 'x' });
+  assert.equal((await c.post(`/bookings/${project}/pay`)).body.order, undefined);
+  await c.post(`/bookings/${project}/quote`, { answer: 'approve', version: 1, payment: 'UPI' });
+  assert.equal((await c.post(`/bookings/${project}/pay`)).body.order.amount, 900000);
 });

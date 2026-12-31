@@ -349,7 +349,7 @@ export function useBook() {
         onBooked?.();
         navigation.reset({
           index: 1,
-          routes: [{ name: 'Tabs' }, { name: 'Done', params: { id } }],
+          routes: [{ name: 'Tabs' }, { name: 'Done', params: { id, pay: !!payment && payment.payment !== 'Cash' } }],
         });
       },
       error => {

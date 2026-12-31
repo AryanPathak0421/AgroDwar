@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { today } from '../bookings/rules.js';
+import { config } from '../config.js';
 import { PrismaService } from '../prisma.service.js';
 
 const asc = 'asc' as const;
@@ -54,7 +55,7 @@ export class CatalogService {
       banners,
       faqs,
       notices: notices.map(n => ({ ...n, createdAt: n.createdAt.getTime() })),
-      settings,
+      settings: { ...settings, ...(config.razorpay && { payOnline: true }) },
     };
   }
 }

@@ -26,6 +26,8 @@ export function fakeServer() {
       b.step++;
       b.history.push({ at: Date.now(), text: STEPS[b.kind][b.step] });
     },
+    /** Money that reached Razorpay, by booking. */
+    paidOnline: new Set<string>(),
     users,
     logins,
     calls: [] as string[],
@@ -82,6 +84,16 @@ export function fakeServer() {
       return [204];
     }
     const activity = activityOf(me.mobile);
+    const [, payId, checking] = /^POST \/bookings\/(\w+)\/pay(\/check)?$/.exec(call) ?? [];
+    if (payId) {
+      const b = activity.bookings.find(x => x.id === payId)!;
+      const total = b.bill.reduce((sum, l) => sum + l.amount, 0);
+      if (server.paidOnline.has(payId)) {
+        b.paid = total;
+      }
+      const order = { id: `order_${payId}`, key: 'rzp_test_x', amount: total * 100, name: 'Test', mobile: me.mobile };
+      return [200, checking || b.paid ? activity : { ...activity, order }];
+    }
     const [, what, action] = /^(?:GET|POST) \/bookings(?:\/(\w+))?(?:\/(\w+))?$/.exec(call) ?? [];
     if (call === 'GET /bookings') {
       return [200, activity];

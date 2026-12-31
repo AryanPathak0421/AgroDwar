@@ -58,7 +58,11 @@ export type CatalogData = {
   faqs: { id: string; name: string; answer: string }[];
   /** Newest first. */
   notices: { id: string; name: string; text: string; createdAt: number }[];
-  settings: { deliveryFee: number; freeFrom: number; crops: string[] };
+  settings: {
+    deliveryFee: number; freeFrom: number; crops: string[];
+    /** The server takes online payments. */
+    payOnline?: boolean;
+  };
 };
 
 /** Bookings and requests of the person, newest first. */
@@ -76,6 +80,8 @@ export type BookingInput =
   | { kind: 'drone'; sprayId: string; crop: string; unit: string; area: number; when: string }
   | { kind: 'b2b'; need: string; place: string; detail: string; visit: boolean };
 export type PaymentInput = { payment: string; coupon?: string; total: number };
+/** What the payment page of Razorpay needs; `amount` is in paise. */
+export type PaymentOrder = { id: string; key: string; amount: number; name: string; mobile: string };
 export type QuoteAnswer =
   | { answer: 'approve'; version: number; payment: string }
   | { answer: 'change'; version: number; message: string }
@@ -163,6 +169,11 @@ export const api = {
     request<Activity & { id: string }>('POST', `/bookings/${kind}`, token, { ...input, ...more }),
   cancelBooking: (token: string, id: string) =>
     request<Activity>('POST', `/bookings/${id}/cancel`, token),
+  /** Without `order` nothing is left to pay. */
+  startPayment: (token: string, id: string) =>
+    request<Activity & { order?: PaymentOrder }>('POST', `/bookings/${id}/pay`, token),
+  checkPayment: (token: string, id: string) =>
+    request<Activity>('POST', `/bookings/${id}/pay/check`, token),
   answerQuote: (token: string, id: string, answer: QuoteAnswer) =>
     request<Activity>('POST', `/bookings/${id}/quote`, token, answer),
   review: (token: string, id: string, rating: number, review: string) =>

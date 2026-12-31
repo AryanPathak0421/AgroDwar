@@ -2,6 +2,7 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Alert, AppState } from 'react-native';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
+import RazorpayCheckout from 'react-native-razorpay';
 import App from '../App';
 import { fakeServer } from './fakeServer';
 import firstCatalog from '../src/data/catalog.json';
@@ -20,6 +21,7 @@ jest.mock('react-native-video', () => ({
   default: 'Video',
   ViewType: { TEXTURE: 0 },
 }));
+jest.mock('react-native-razorpay', () => ({ __esModule: true, default: { open: jest.fn() } }));
 const storage = createAsyncStorage('agrodwar');
 let server: ReturnType<typeof fakeServer>;
 
@@ -584,3 +586,55 @@ test('prices, coupons and dates', () => {
   expect(discountFor(coupon('FARM5'), 900)).toBe(0);
   expect(nextDays(2, new Date(2026, 11, 31))).toEqual(['Fri, 1 Jan', 'Sat, 2 Jan']);
 });
+
+test('online payment opens after booking; only the server says that it is paid', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const open = RazorpayCheckout.open as jest.Mock;
+  server.catalog.settings.payOnline = true;
+  const tree = await openHome();
+  await press(tree, 'Add Snake Plant');
+  await press(tree, 'Cart, 1 items');
+  await press(tree, 'Checkout');
+  await addAddress(tree);
+
+  // The person closes the payment page: booked, not paid.
+  open.mockRejectedValueOnce({ code: 0 });
+  await press(tree, 'Place order, ₹498');
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(open.mock.calls[0][0]).toMatchObject({
+    key: 'rzp_test_x', order_id: 'order_AD1001', amount: 49800, currency: 'INR',
+    prefill: { contact: '+919000000000', method: 'upi' },
+  });
+  expect(alert).toHaveBeenLastCalledWith('Not paid yet', expect.stringContaining('AD1001'));
+  expect(has(tree, 'Order placed')).toBe(true);
+
+  // The page says paid, but the server has not seen the money.
+  open.mockResolvedValueOnce({ razorpay_payment_id: 'pay_1' });
+  await press(tree, 'Pay ₹498 online');
+  expect(alert).toHaveBeenLastCalledWith('Checking your payment', expect.any(String));
+
+  // From the booking page, and this time it arrives.
+  await press(tree, 'Track order');
+  open.mockImplementationOnce(async () => { server.paidOnline.add('AD1001'); return {}; });
+  await press(tree, 'Pay ₹498 online');
+  expect(open).toHaveBeenCalledTimes(3);
+  expect(alert).toHaveBeenCalledTimes(2);
+  expect(has(tree, 'Paid')).toBe(true);
+  expect(has(tree, 'Pay ₹498 online')).toBe(false);
+  open.mockReset();
+}, 60000);
+
+test('cash, or a server without Razorpay, opens no payment page', async () => {
+  const open = RazorpayCheckout.open as jest.Mock;
+  server.catalog.settings.payOnline = true;
+  const tree = await openHome();
+  await press(tree, 'Add Snake Plant');
+  await press(tree, 'Cart, 1 items');
+  await press(tree, 'Checkout');
+  await addAddress(tree);
+  await press(tree, 'Cash');
+  await press(tree, 'Place order, ₹498');
+  expect(has(tree, 'Order placed')).toBe(true);
+  expect(open).not.toHaveBeenCalled();
+  expect(has(tree, 'Pay ₹498 online')).toBe(true);
+}, 60000);

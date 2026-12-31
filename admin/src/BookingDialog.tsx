@@ -165,7 +165,7 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
             {due > 0 && [<dt key="d">Still to receive</dt>, <dd key="da">{rupees(due)}</dd>]}
           </dl>
         )}
-        {b.payment && <p className="quiet">The customer chose {b.payment}. The app does not take money; write down here what you have received or returned.</p>}
+        {b.payment && <p className="quiet">The customer chose {b.payment}. Online payments appear here by themselves. Write down only money that you received or returned in another way.</p>}
         {b.payments.length > 0 && (
           <ul className="log">
             {b.payments.map(p => (
@@ -175,6 +175,9 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
               </li>
             ))}
           </ul>
+        )}
+        {b.payments.some(p => p.by === 'Razorpay') && kept > 0 && (
+          <p className="quiet">To return an online payment, refund it in the Razorpay Dashboard first, then record it here.</p>
         )}
         {due > 0 && (
           <details>

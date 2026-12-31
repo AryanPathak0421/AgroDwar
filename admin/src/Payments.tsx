@@ -12,7 +12,7 @@ export default function Payments({ onLoggedOut }: PageProps) {
   return (
     <main>
       <h1>Payments</h1>
-      <p className="quiet">Money is written down by hand when you open a booking. The app itself does not take payments yet.</p>
+      <p className="quiet">Online payments through Razorpay appear by themselves. Cash, refunds and payouts are written down by hand.</p>
       {problem}
       {data && (
         <>

@@ -17,6 +17,8 @@ import { CatalogService } from './catalog/catalog.service.js';
 import { HealthController } from './health.controller.js';
 import { MeController } from './me/me.controller.js';
 import { MeService } from './me/me.service.js';
+import { PaymentsController } from './payments/payments.controller.js';
+import { PaymentsService } from './payments/payments.service.js';
 import { PrismaService } from './prisma.service.js';
 
 @Module({
@@ -31,6 +33,7 @@ import { PrismaService } from './prisma.service.js';
     AuthController,
     MeController,
     BookingsController,
+    PaymentsController,
     CatalogController,
     AdminLoginController,
     AdminController,
@@ -41,6 +44,7 @@ import { PrismaService } from './prisma.service.js';
     AuthService,
     MeService,
     BookingsService,
+    PaymentsService,
     CatalogService,
     AdminAuthService,
     AdminCatalogService,

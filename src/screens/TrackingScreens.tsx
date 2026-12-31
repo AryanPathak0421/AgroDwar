@@ -7,10 +7,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookingSummary, StatusTrack } from '../components/booking';
 import { BillCard, PaymentPicker } from '../components/forms';
 import Icon from '../components/Icon';
+import PayButton from '../components/PayButton';
 import PrimaryButton from '../components/PrimaryButton';
 import { Card, EmptyState, Facts, Field, IconTile, LinkRow, Screen, SectionTitle } from '../components/ui';
 import {
-  Booking, canCancel, Fact, isActive, isDone, KIND_LABEL, QUOTED, STEPS, TOPICS, totalOf, TRAVEL_STEP, VISITS_RUNNING,
+  Booking, canCancel, dueOf, Fact, isActive, isDone, KIND_LABEL, QUOTED, STEPS, TOPICS, totalOf, TRAVEL_STEP, VISITS_RUNNING,
 } from '../data/bookings';
 import type { RootStackParamList } from '../navigation/types';
 import { dateLabel, rupees } from '../pricing';
@@ -29,11 +30,12 @@ export const showBill = () =>
 
 export function DoneScreen({ navigation, route }: Props<'Done'>) {
   const insets = useSafeAreaInsets();
-  const { bookingPhotos } = useCatalog();
+  const { bookingPhotos, settings } = useCatalog();
   const b = useApp().bookings.find(x => x.id === route.params.id);
   if (!b) {
     return <MissingBooking />;
   }
+  const canPay = !!settings.payOnline && dueOf(b) > 0;
   const order = b.kind === 'order';
   const title = order
     ? 'Order placed'
@@ -52,6 +54,9 @@ export function DoneScreen({ navigation, route }: Props<'Done'>) {
   }
   if (totalOf(b)) {
     rows.push(['Total', rupees(totalOf(b))]);
+  }
+  if (b.paid > 0) {
+    rows.push(['Paid', rupees(b.paid)]);
   }
   return (
     <View style={s.root}>
@@ -80,7 +85,9 @@ export function DoneScreen({ navigation, route }: Props<'Done'>) {
         </View>
       </ScrollView>
       <View style={[s.footer, { paddingBottom: insets.bottom + 12 }]}>
+        <PayButton booking={b} auto={route.params.pay} style={s.payFirst} />
         <PrimaryButton
+          variant={canPay ? 'outline' : undefined}
           label={order ? 'Track order' : 'View booking'}
           onPress={() => navigation.replace('Booking', { id: b.id })}
         />
@@ -163,6 +170,7 @@ export function BookingScreen({ route }: Props<'Booking'>) {
           <BillCard lines={b.bill} />
         </View>
       )}
+      <PayButton booking={b} style={s.gap} />
       <Actions booking={b} />
       {canCancel(b) &&
         (asking ? (
@@ -476,6 +484,7 @@ export function RequestScreen({ navigation, route }: Props<'Request'>) {
 }
 
 const s = StyleSheet.create({
+  payFirst: { marginBottom: 10 },
   root: { flex: 1, backgroundColor: colors.bg },
   row: { flexDirection: 'row', alignItems: 'center' },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
