@@ -84,3 +84,9 @@ Edit `prisma/schema.prisma`, then run `npx prisma migrate dev --name what-change
   has a real gateway.
 - Behind a proxy, set Express `trust proxy`, or all users share one request limit.
 - Never commit `.env`; this repository is public.
+
+## Neon
+
+Put the connection string of the Neon branch into `backend/.env.neon` as `DATABASE_URL='...'`; git ignores
+that file. `npm run neon -- dev` then runs the server on that database, `npm run neon -- admin:create`
+makes an admin there. Without `neon` every command uses the database on this computer.

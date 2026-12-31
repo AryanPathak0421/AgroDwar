@@ -21,6 +21,8 @@ type GatewayPayment = { id: string; status: string; amount: number; currency: st
 export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Payments');
   private timer?: NodeJS.Timeout;
+  /** False: no payment is open, so the database is left alone and can go to sleep. */
+  private waiting = true;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -34,13 +36,18 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     }
     let busy = false;
     this.timer = setInterval(async () => {
-      if (busy) {
+      if (busy || !this.waiting) {
         return;
       }
       busy = true;
+      this.waiting = false;
       try {
-        await this.settle({ createdAt: { gte: new Date(Date.now() - DAY) } });
+        const open = await this.settle({ createdAt: { gte: new Date(Date.now() - DAY) } });
+        if (open.length) {
+          this.waiting = true;
+        }
       } catch (error) {
+        this.waiting = true;
         this.log.warn(`Could not check open payments: ${(error as Error).message}`);
       } finally {
         busy = false;
@@ -76,6 +83,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         data: { id: made.id, keyId: razorpay.id, bookingNumber: number, amount: due },
       });
     }
+    this.waiting = true;
     return {
       order: { id: order.id, key: razorpay.id, amount: due * 100, name: user.name ?? '', mobile: user.mobile },
       ...(await this.bookings.activity(userId)),

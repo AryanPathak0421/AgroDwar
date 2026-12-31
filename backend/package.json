@@ -12,6 +12,7 @@
     "migrate": "prisma migrate deploy",
     "build": "prisma generate && tsc",
     "dev": "npm run migrate && npm run build && npm run seed && node scripts/dev.mjs",
+    "neon": "node scripts/neon.mjs",
     "seed": "node dist/seed.js",
     "admin:create": "node dist/create-admin.js",
     "admin:build": "npm --prefix ../admin run build",
