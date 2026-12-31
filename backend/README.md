@@ -21,7 +21,7 @@ npm run dev     # second terminal: the server, restarts on every change
 
 ## Use it from the phone app
 
-The app calls `http://localhost:4000` (see `API_URL` in `src/api.ts`). With the phone
+The app calls `http://localhost:4000` (see `API_URL` in `app/src/api.ts`). With the phone
 connected (USB or Wi-Fi debugging), send that port to this computer. Do it again after
 every reconnect:
 
@@ -48,17 +48,17 @@ can be shown to the user.
 
 ## Admin panel
 
-The web pages are in `../admin`; the server shows the built ones. Once:
+The web pages are in `../frontend`; the server shows the built ones. Once:
 
 ```
-npm --prefix ../admin install
+npm --prefix ../frontend install
 npm run admin:build
 npm run admin:create     # asks for an email and a password (10 letters or more)
 ```
 
 `admin:create` needs the database, so keep both terminals from "Run it" open and use a third one.
 Then open http://localhost:4000/admin. Running `admin:create` again with the same email
-sets a new password and ends the old logins. After changing the code in `admin/`, run
+sets a new password and ends the old logins. After changing the code in `frontend/`, run
 `admin:build` again.
 
 Items are hidden, not deleted, because bookings point to them. Added photos are kept in

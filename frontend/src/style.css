@@ -1,7 +1,7 @@
-@font-face { font-family: Figtree; font-weight: 400; src: url('../../android/app/src/main/assets/fonts/Figtree-Regular.ttf'); }
-@font-face { font-family: Figtree; font-weight: 500; src: url('../../android/app/src/main/assets/fonts/Figtree-Medium.ttf'); }
-@font-face { font-family: Figtree; font-weight: 600; src: url('../../android/app/src/main/assets/fonts/Figtree-SemiBold.ttf'); }
-@font-face { font-family: Figtree; font-weight: 700; src: url('../../android/app/src/main/assets/fonts/Figtree-Bold.ttf'); }
+@font-face { font-family: Figtree; font-weight: 400; src: url('../../app/android/app/src/main/assets/fonts/Figtree-Regular.ttf'); }
+@font-face { font-family: Figtree; font-weight: 500; src: url('../../app/android/app/src/main/assets/fonts/Figtree-Medium.ttf'); }
+@font-face { font-family: Figtree; font-weight: 600; src: url('../../app/android/app/src/main/assets/fonts/Figtree-SemiBold.ttf'); }
+@font-face { font-family: Figtree; font-weight: 700; src: url('../../app/android/app/src/main/assets/fonts/Figtree-Bold.ttf'); }
 
 :root {
   color-scheme: light;

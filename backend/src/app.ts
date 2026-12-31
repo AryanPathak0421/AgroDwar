@@ -14,7 +14,7 @@ export async function createApp(logger?: LogLevel[]) {
   app.use(helmet());
   app.useBodyParser('raw', { type: 'image/*', limit: '3mb' });
   app.useStaticAssets(UPLOADS, { prefix: '/photos/', index: false, maxAge: '30d' });
-  app.useStaticAssets('../admin/dist', { prefix: '/admin/' });
+  app.useStaticAssets('../frontend/dist', { prefix: '/admin/' });
   app.setGlobalPrefix('v1');
   app.useGlobalPipes(pipe);
   app.enableShutdownHooks();

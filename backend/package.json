@@ -15,7 +15,7 @@
     "neon": "node scripts/neon.mjs",
     "seed": "node dist/seed.js",
     "admin:create": "node dist/create-admin.js",
-    "admin:build": "npm --prefix ../admin run build",
+    "admin:build": "npm --prefix ../frontend run build",
     "studio": "prisma studio",
     "start": "node dist/main.js",
     "test": "node scripts/test.mjs"

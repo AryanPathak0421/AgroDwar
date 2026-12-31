@@ -1,7 +1,7 @@
 import type { Booking, TeamRequest, Topic } from './data/bookings';
 
 /**
- * The Agro Dwar server (backend/). "localhost" on the phone reaches the computer through
+ * The Agro Dwar server (../backend). "localhost" on the phone reaches the computer through
  * `adb reverse tcp:4000 tcp:4000`. Put the live https address here before release.
  */
 export const API_URL = 'http://localhost:4000/v1';

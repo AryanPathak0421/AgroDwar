@@ -647,7 +647,7 @@ test('lists, settings and the report', async () => {
 });
 
 test('the app and the server name the same steps', async () => {
-  const app = readFileSync('../src/data/bookings.ts', 'utf8');
+  const app = readFileSync('../app/src/data/bookings.ts', 'utf8');
   const text = /export const STEPS[^=]*= (\{[\s\S]*?\n\});/.exec(app)[1];
   const { STEPS } = await import('../dist/bookings/rules.js');
   assert.deepEqual(new Function(`return ${text}`)(), STEPS);
