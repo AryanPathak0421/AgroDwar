@@ -1,0 +1,376 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountKind {
+  Individual
+  Business
+}
+
+model User {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  /// Ten digits, without +91.
+  mobile           String       @unique
+  /// Empty until the profile page is done.
+  name             String?
+  kind             AccountKind  @default(Individual)
+  /// The address that new bookings use.
+  defaultAddressId String?      @unique @db.Uuid
+  defaultAddress   Address?     @relation("DefaultAddress", fields: [defaultAddressId], references: [id], onDelete: SetNull)
+  addresses        Address[]    @relation("UserAddresses")
+  sessions         Session[]
+  bookings         Booking[]
+  requests         SupportRequest[]
+  createdAt        DateTime     @default(now()) @db.Timestamptz
+  updatedAt        DateTime     @updatedAt @db.Timestamptz
+}
+
+model Address {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  userId     String   @db.Uuid
+  user       User     @relation("UserAddresses", fields: [userId], references: [id], onDelete: Cascade)
+  defaultFor User?    @relation("DefaultAddress")
+  /// Such as "Home" or "Farm".
+  kind       String
+  line       String
+  city       String
+  pin        String
+  lat        Float?
+  lng        Float?
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  @@index([userId])
+}
+
+/// One login on one phone. Only a hash of the token is kept.
+model Session {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([userId])
+}
+
+model OtpCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  mobile    String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime  @db.Timestamptz
+  usedAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+
+  @@index([mobile, createdAt])
+}
+
+/// What the app sells. Prices are whole rupees. `position` is the order in lists,
+/// `home` the place in the row on Home (null: not there), `photo` the name of a photo
+/// inside the app or an https address. Switch `active` off instead of deleting a row.
+model Service {
+  id        String   @id
+  name      String
+  group     String
+  price     Int
+  unit      String
+  about     String
+  includes  String[]
+  photo     String?
+  position  Int
+  home      Int?
+  active    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+model Product {
+  id        String   @id
+  name      String
+  note      String
+  group     String
+  price     Int
+  /// Printed price, shown struck through.
+  mrp       Int
+  rating    Float
+  about     String
+  photo     String?
+  /// Icon in the app for a product without a photo.
+  icon      String?
+  soldOut   Boolean  @default(false)
+  position  Int
+  home      Int?
+  active    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+model Machine {
+  id        String   @id
+  name      String
+  /// Sample owner and distance, until vendors with a location exist.
+  owner     String
+  km        Float
+  rateHour  Int
+  rateDay   Int
+  rateWeek  Int
+  rateMonth Int
+  /// Per day; 0 when there is no driver.
+  driver    Int
+  delivery  Int
+  deposit   Int
+  specs     String[]
+  available Boolean  @default(true)
+  photo     String?
+  position  Int
+  active    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// People who manage the catalog in the admin panel. Made with `npm run admin:create`.
+model Admin {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  /// Lower case.
+  email        String         @unique
+  passwordHash String
+  wrongTries   Int            @default(0)
+  lockedUntil  DateTime?      @db.Timestamptz
+  sessions     AdminSession[]
+  createdAt    DateTime       @default(now()) @db.Timestamptz
+}
+
+model AdminSession {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  adminId   String   @db.Uuid
+  admin     Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([adminId])
+}
+
+/// Garden care plans. `visits` is per month; prices are for the whole period.
+model Plan {
+  id        String   @id
+  name      String
+  visits    Int
+  monthly   Int
+  quarterly Int
+  yearly    Int
+  points    String[]
+  position  Int
+  active    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// Kinds of drone spraying.
+model Spray {
+  id        String   @id
+  name      String
+  /// Rupees per acre.
+  rate      Int
+  about     String
+  icon      String   @default("spray")
+  position  Int
+  active    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// `name` is the code. Either `percent` (up to `max`) or `flat` rupees off.
+model Coupon {
+  id        String   @id
+  name      String   @unique
+  text      String
+  kinds     String[]
+  min       Int
+  percent   Int?
+  flat      Int?
+  max       Int?
+  /// One booking per customer.
+  once      Boolean  @default(false)
+  /// Last day in India, such as "2027-01-31".
+  endsOn    String?
+  position  Int
+  active    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// `active` means approved: it can be given bookings.
+model Vendor {
+  id         String    @id
+  name       String
+  mobile     String    @unique
+  city       String
+  /// Kinds of booking it takes: service, order, rental, drone.
+  kinds      String[]
+  /// Percent of each booking that Agro Dwar keeps.
+  commission Int
+  /// Papers were seen and are in order.
+  checked    Boolean   @default(false)
+  note       String
+  position   Int
+  active     Boolean   @default(false)
+  bookings   Booking[]
+  payments   Payment[]
+  updatedAt  DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// `name` is the title. `place`: "top" or "amc" on Home. `link`: the page it opens.
+model Banner {
+  id        String   @id
+  name      String
+  text      String
+  button    String
+  place     String
+  link      String
+  /// Null: the video or photo inside the app.
+  photo     String?
+  position  Int
+  active    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// News for every customer, shown under Updates in the app.
+model Notice {
+  id        String   @id
+  name      String
+  text      String
+  position  Int
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// `name` is the question.
+model Faq {
+  id        String   @id
+  name      String
+  answer    String
+  position  Int
+  active    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// One row.
+model Settings {
+  id          Int      @id @default(1)
+  deliveryFee Int
+  freeFrom    Int
+  crops       String[]
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// Prices, names and the address are copied, so later changes do not alter a booking.
+model Booking {
+  /// Shown as AD1001.
+  number      Int              @id @default(autoincrement())
+  userId      String           @db.Uuid
+  user        User             @relation(fields: [userId], references: [id])
+  /// Made by the app; the same request sent twice makes one booking.
+  key         String
+  /// service, amc, order, rental, drone or b2b.
+  kind        String
+  title       String
+  itemId      String?
+  when        String
+  address     String
+  /// Lines of label and value.
+  details     Json
+  bill        Json
+  total       Int
+  /// Part of `total` that goes back to the customer.
+  deposit     Int              @default(0)
+  coupon      String?
+  payment     String?
+  /// Product ids and quantities of an order.
+  items       Json?
+  again       Json?
+  /// Index into STEPS.
+  step        Int              @default(0)
+  cancelled   Boolean          @default(false)
+  vendorId    String?
+  vendor      Vendor?          @relation(fields: [vendorId], references: [id])
+  vendorName  String?
+  commission  Int              @default(0)
+  visitsTotal Int?
+  quote       Json?
+  rating      Int?
+  review      String?
+  reviewedAt  DateTime?        @db.Timestamptz
+  doneAt      DateTime?        @db.Timestamptz
+  createdAt   DateTime         @default(now()) @db.Timestamptz
+  events      BookingEvent[]
+  visits      Visit[]
+  payments    Payment[]
+  requests    SupportRequest[]
+
+  @@unique([userId, key])
+  @@index([kind, createdAt])
+  @@index([createdAt])
+}
+
+model BookingEvent {
+  id            Int      @id @default(autoincrement())
+  bookingNumber Int
+  booking       Booking  @relation(fields: [bookingNumber], references: [number], onDelete: Cascade)
+  text          String
+  /// The customer did it, so it is no news in the app.
+  own           Boolean  @default(false)
+  at            DateTime @default(now()) @db.Timestamptz
+
+  @@index([bookingNumber])
+}
+
+model Visit {
+  id            Int      @id @default(autoincrement())
+  bookingNumber Int
+  booking       Booking  @relation(fields: [bookingNumber], references: [number], onDelete: Cascade)
+  text          String
+  at            DateTime @default(now()) @db.Timestamptz
+
+  @@index([bookingNumber])
+}
+
+/// Money that was really moved, written down by an admin.
+model Payment {
+  id            Int      @id @default(autoincrement())
+  /// received or refund (with a booking), or payout (with a vendor).
+  kind          String
+  amount        Int
+  method        String
+  note          String
+  bookingNumber Int?
+  booking       Booking? @relation(fields: [bookingNumber], references: [number])
+  vendorId      String?
+  vendor        Vendor?  @relation(fields: [vendorId], references: [id])
+  /// Email of the admin.
+  by            String
+  at            DateTime @default(now()) @db.Timestamptz
+
+  @@index([bookingNumber])
+  @@index([at])
+}
+
+model SupportRequest {
+  id            Int       @id @default(autoincrement())
+  userId        String    @db.Uuid
+  user          User      @relation(fields: [userId], references: [id])
+  /// question, problem, return or extend.
+  topic         String
+  bookingNumber Int?
+  booking       Booking?  @relation(fields: [bookingNumber], references: [number])
+  text          String
+  reply         String?
+  repliedAt     DateTime? @db.Timestamptz
+  createdAt     DateTime  @default(now()) @db.Timestamptz
+
+  @@index([userId])
+  @@index([createdAt])
+}

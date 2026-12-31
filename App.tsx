@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { NavigationContainer } from '@react-navigation/native';
+import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Icon, { IconName } from './src/components/Icon';
@@ -38,11 +38,21 @@ import {
 import { BookingScreen, DoneScreen, RequestScreen } from './src/screens/TrackingScreens';
 import WelcomeScreen from './src/screens/WelcomeScreen';
 import { AppStateProvider } from './src/state/AppState';
-import { loadState, SavedState } from './src/state/storage';
+import { CatalogProvider } from './src/state/Catalog';
+import { loadCatalog, loadState, SavedState } from './src/state/storage';
+import type { CatalogData } from './src/api';
 import { colors, fonts } from './src/theme';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator();
+const navigation = createNavigationContainerRef<RootStackParamList>();
+
+function askToLogIn() {
+  if (navigation.isReady()) {
+    navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+  }
+  Alert.alert('Please log in again', 'Your login has ended.');
+}
 
 const tabIcons: Record<string, IconName> = {
   Home: 'home',
@@ -63,6 +73,8 @@ const tabOptions = ({ route }: { route: { name: string } }) => ({
   headerShown: false,
   tabBarActiveTintColor: colors.brand,
   tabBarInactiveTintColor: colors.muted,
+  // Also when the phone is turned; beside the icon it would hide behind the pill.
+  tabBarLabelPosition: 'below-icon' as const,
   tabBarLabelStyle: styles.tabLabel,
   tabBarStyle: styles.tabBar,
   tabBarIcon: ({ focused }: { focused: boolean }) => (
@@ -82,9 +94,11 @@ function Tabs() {
 }
 
 export default function App() {
-  const [saved, setSaved] = useState<SavedState | null>(null);
+  const [saved, setSaved] = useState<{ state: SavedState; catalog: CatalogData } | null>(null);
   useEffect(() => {
-    loadState().then(setSaved);
+    Promise.all([loadState(), loadCatalog()]).then(([state, catalog]) =>
+      setSaved({ state, catalog }),
+    );
   }, []);
   if (!saved) {
     // A moment at most; the same colour as the splash screen.
@@ -92,41 +106,43 @@ export default function App() {
   }
   return (
     <SafeAreaProvider>
-      <AppStateProvider saved={saved}>
-        <NavigationContainer>
-          <Stack.Navigator
-            initialRouteName={saved.loggedIn ? 'Tabs' : 'Welcome'}
-            screenOptions={{ headerShown: false }}
-          >
-            <Stack.Screen name="Welcome" component={WelcomeScreen} />
-            <Stack.Screen name="Login" component={LoginScreen} />
-            <Stack.Screen name="Otp" component={OtpScreen} />
-            <Stack.Screen name="About" component={AboutScreen} />
-            <Stack.Screen name="Tabs" component={Tabs} />
-            <Stack.Screen name="Services" component={ServicesScreen} />
-            <Stack.Screen name="Service" component={ServiceScreen} />
-            <Stack.Screen name="BookService" component={BookServiceScreen} />
-            <Stack.Screen name="Product" component={ProductScreen} />
-            <Stack.Screen name="Cart" component={CartScreen} />
-            <Stack.Screen name="Checkout" component={CheckoutScreen} />
-            <Stack.Screen name="Amc" component={AmcScreen} />
-            <Stack.Screen name="Rental" component={RentalScreen} />
-            <Stack.Screen name="Machine" component={MachineScreen} />
-            <Stack.Screen name="Drone" component={DroneScreen} />
-            <Stack.Screen name="Business" component={BusinessScreen} />
-            <Stack.Screen name="Done" component={DoneScreen} />
-            <Stack.Screen name="Booking" component={BookingScreen} />
-            <Stack.Screen name="Request" component={RequestScreen} />
-            <Stack.Screen name="Payments" component={PaymentsScreen} />
-            <Stack.Screen name="Updates" component={UpdatesScreen} />
-            <Stack.Screen name="Wishlist" component={WishlistScreen} />
-            <Stack.Screen name="Addresses" component={AddressesScreen} />
-            <Stack.Screen name="Help" component={HelpScreen} />
-            <Stack.Screen name="Credits" component={CreditsScreen} />
-            <Stack.Screen name="EditProfile" component={EditProfileScreen} />
-          </Stack.Navigator>
-        </NavigationContainer>
-      </AppStateProvider>
+      <CatalogProvider saved={saved.catalog}>
+        <AppStateProvider saved={saved.state} onLoginEnded={askToLogIn}>
+          <NavigationContainer ref={navigation}>
+            <Stack.Navigator
+              initialRouteName={saved.state.loggedIn ? 'Tabs' : 'Welcome'}
+              screenOptions={{ headerShown: false }}
+            >
+              <Stack.Screen name="Welcome" component={WelcomeScreen} />
+              <Stack.Screen name="Login" component={LoginScreen} />
+              <Stack.Screen name="Otp" component={OtpScreen} />
+              <Stack.Screen name="About" component={AboutScreen} />
+              <Stack.Screen name="Tabs" component={Tabs} />
+              <Stack.Screen name="Services" component={ServicesScreen} />
+              <Stack.Screen name="Service" component={ServiceScreen} />
+              <Stack.Screen name="BookService" component={BookServiceScreen} />
+              <Stack.Screen name="Product" component={ProductScreen} />
+              <Stack.Screen name="Cart" component={CartScreen} />
+              <Stack.Screen name="Checkout" component={CheckoutScreen} />
+              <Stack.Screen name="Amc" component={AmcScreen} />
+              <Stack.Screen name="Rental" component={RentalScreen} />
+              <Stack.Screen name="Machine" component={MachineScreen} />
+              <Stack.Screen name="Drone" component={DroneScreen} />
+              <Stack.Screen name="Business" component={BusinessScreen} />
+              <Stack.Screen name="Done" component={DoneScreen} />
+              <Stack.Screen name="Booking" component={BookingScreen} />
+              <Stack.Screen name="Request" component={RequestScreen} />
+              <Stack.Screen name="Payments" component={PaymentsScreen} />
+              <Stack.Screen name="Updates" component={UpdatesScreen} />
+              <Stack.Screen name="Wishlist" component={WishlistScreen} />
+              <Stack.Screen name="Addresses" component={AddressesScreen} />
+              <Stack.Screen name="Help" component={HelpScreen} />
+              <Stack.Screen name="Credits" component={CreditsScreen} />
+              <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+            </Stack.Navigator>
+          </NavigationContainer>
+        </AppStateProvider>
+      </CatalogProvider>
     </SafeAreaProvider>
   );
 }

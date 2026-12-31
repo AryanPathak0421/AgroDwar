@@ -1,13 +1,11 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import App from '../App';
-import {
-  addSampleVisit, advance, answerQuote, Booking, BookingKind, canCancel, cancelBooking,
-  createBooking, isActive, isDone, newId, statusText, STEPS, totalOf, waitsForAnswer,
-} from '../src/data/bookings';
-import { deliveryFor, discountFor, coupons, nextDays, percentOff, rupees } from '../src/pricing';
+import { fakeServer } from './fakeServer';
+import firstCatalog from '../src/data/catalog.json';
+import { deliveryFor, discountFor, nextDays, percentOff, rupees } from '../src/pricing';
 
 jest.mock(
   'react-native-safe-area-context',
@@ -23,6 +21,7 @@ jest.mock('react-native-video', () => ({
   ViewType: { TEXTURE: 0 },
 }));
 const storage = createAsyncStorage('agrodwar');
+let server: ReturnType<typeof fakeServer>;
 
 type Tree = ReactTestRenderer.ReactTestRenderer;
 const { act } = ReactTestRenderer;
@@ -52,6 +51,11 @@ const type = (tree: Tree, label: string, value: string) =>
     );
     hits[hits.length - 1].props.onChangeText(value);
   });
+/** The open page asks for news every 30 seconds. */
+const news = async () => {
+  await act(async () => { jest.advanceTimersByTime(30_000); });
+  await settle();
+};
 const has = (tree: Tree, text: string) =>
   JSON.stringify(tree.toJSON()).includes(text);
 
@@ -63,13 +67,16 @@ const openApp = async () => {
 };
 const closeApp = (tree: Tree) => act(async () => { tree.unmount(); });
 
-const openHome = async () => {
-  const tree = await openApp();
-  await press(tree, 'Skip');
-  await type(tree, 'Mobile number', '90000-00000');
+const logIn = async (tree: Tree, mobile = '90000-00000') => {
+  await type(tree, 'Mobile number', mobile);
   await press(tree, 'Send OTP');
   await type(tree, 'OTP', '1234');
   await press(tree, 'Verify');
+};
+const openHome = async () => {
+  const tree = await openApp();
+  await press(tree, 'Skip');
+  await logIn(tree);
   await type(tree, 'Your name', 'Test');
   await press(tree, 'Start');
   return tree;
@@ -78,8 +85,13 @@ const openHome = async () => {
 beforeEach(async () => {
   await storage.clear();
   jest.useFakeTimers();
+  server = fakeServer();
+  globalThis.fetch = server.fetch as any;
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 test('welcome, login and profile lead to Home', async () => {
   const tree = await openHome();
@@ -104,7 +116,7 @@ test('OTP page rejects a missing or wrong code', async () => {
   expect(has(tree, 'Enter the 4 digit OTP')).toBe(true);
   await type(tree, 'OTP', '9999');
   await press(tree, 'Verify');
-  expect(has(tree, 'Wrong OTP. Please try again.')).toBe(true);
+  expect(has(tree, 'Wrong OTP. Please check and try again')).toBe(true);
   expect(has(tree, 'Tell us about you')).toBe(false);
   await press(tree, 'Change number');
   expect(has(tree, 'Login with mobile number')).toBe(true);
@@ -162,18 +174,25 @@ test('an order is placed, followed, delivered and rated', async () => {
   expect(has(tree, 'Leaf is torn')).toBe(true);
   await press(tree, 'Back');
 
-  await press(tree, 'Test: next status');
-  await press(tree, 'Test: next status');
+  const b = server.activityOf('9000000000').bookings[0];
+  expect(server.sent[0]).toMatchObject({ kind: 'order', items: { snake: 2 }, total: 898, payment: 'UPI' });
+  server.move(b);
+  server.move(b);
+  expect(has(tree, 'Cancel order')).toBe(true);
+  await news();
   expect(has(tree, 'Cancel order')).toBe(false);
-  await press(tree, 'Test: next status');
-  expect(has(tree, 'Live tracking')).toBe(true);
-  await press(tree, 'Test: next status');
-  expect(has(tree, 'Test: next status')).toBe(false);
+  server.move(b);
+  await news();
+  expect(has(tree, 'is on the way to you')).toBe(true);
+  server.move(b);
+  b.paid = 898;
+  await news();
   expect(has(tree, 'Order again')).toBe(true);
   await press(tree, '4 stars');
   await press(tree, 'Send review');
   expect(has(tree, 'Your rating')).toBe(true);
   await press(tree, 'Back');
+  expect(b.rating).toBe(4);
   await press(tree, 'Updates, 4 new');
   expect(has(tree, 'Out for delivery')).toBe(true);
 }, 60000);
@@ -203,7 +222,8 @@ test('login, cart, address and bookings survive closing the app', async () => {
   await addAddress(tree);
   await press(tree, 'Place order, ₹498');
   await press(tree, 'Track order');
-  await press(tree, 'Test: next status');
+  server.move(server.activityOf('9000000000').bookings[0]);
+  await news();
   await press(tree, 'Back');
   await press(tree, 'Add Areca Palm');
   await press(tree, 'Save Snake Plant to wishlist');
@@ -211,6 +231,8 @@ test('login, cart, address and bookings survive closing the app', async () => {
 
   const text = (await storage.getItem('state.v1'))!;
   expect(text).not.toContain('photo');
+  // The saved copy opens without internet.
+  server.offline = true;
 
   tree = await openApp();
   expect(has(tree, 'Explore Our Services')).toBe(true);
@@ -221,6 +243,7 @@ test('login, cart, address and bookings survive closing the app', async () => {
   expect(has(tree, 'Order AD1001')).toBe(true);
   expect(has(tree, 'Packed, now')).toBe(true);
   await press(tree, 'Back');
+  server.offline = false;
 
   // Logging out clears it all, also after the next start.
   await openTab(tree, 'Account');
@@ -231,8 +254,9 @@ test('login, cart, address and bookings survive closing the app', async () => {
   await closeApp(tree);
   tree = await openApp();
   expect(has(tree, 'Skip')).toBe(true);
+  expect(server.logins.size).toBe(0);
   expect(JSON.parse((await storage.getItem('state.v1'))!)).toMatchObject({
-    loggedIn: false, mobile: '', addresses: [], cart: {}, wishlist: [], bookings: [],
+    token: null, loggedIn: false, mobile: '', addresses: [], cart: {}, wishlist: [], bookings: [],
   });
 }, 60000);
 
@@ -253,50 +277,310 @@ test('a half finished login or damaged data starts at the beginning', async () =
   expect(warn).toHaveBeenCalled();
 }, 60000);
 
-const sample = (kind: BookingKind): Booking =>
-  createBooking(
-    { kind, title: 'x', when: '', address: '', details: [], bill: [], visitsTotal: 2 },
-    'AD1001',
-  );
-
-test('every kind of booking runs to its last step', () => {
-  (Object.keys(STEPS) as BookingKind[]).forEach(kind => {
-    let b = sample(kind);
-    expect(canCancel(b)).toBe(true);
-    for (let i = 0; i < 10; i++) {
-      b = waitsForAnswer(b) ? answerQuote(b, { type: 'approve', payment: 'UPI' }) : advance(b);
-    }
-    expect(isDone(b)).toBe(true);
-    expect(statusText(b)).toBe(STEPS[kind][STEPS[kind].length - 1]);
-    expect(b.history).toHaveLength(STEPS[kind].length - 1);
-    expect(cancelBooking(b)).toBe(b);
+test('a known customer goes straight Home, with the profile and address from the server', async () => {
+  server.users.set('9111111111', {
+    mobile: '9111111111', name: 'Asha', kind: 'Business', defaultAddressId: 'b',
+    addresses: [
+      { id: 'a', kind: 'Home', line: '1 Old Road', city: 'Indore', pin: '452001' },
+      { id: 'b', kind: 'Farm', line: '2 New Road', city: 'Dewas', pin: '455001' },
+    ],
   });
-});
+  const tree = await openApp();
+  await press(tree, 'Skip');
+  await logIn(tree, '9111111111');
+  expect(has(tree, 'Tell us about you')).toBe(false);
+  expect(has(tree, 'Asha')).toBe(true);
+  expect(has(tree, '2 New Road, Dewas')).toBe(true);
 
-test('quotations, visits and ids', () => {
-  let b = advance(advance(sample('b2b')));
-  expect(totalOf(b)).toBe(75000);
-  expect(advance(b)).toBe(b);
-  b = advance(answerQuote(b, { type: 'change', message: 'cheaper' }));
-  expect([b.quote?.version, totalOf(b), waitsForAnswer(b)]).toEqual([2, 67500, true]);
-  expect(isActive(answerQuote(b, { type: 'decline' }))).toBe(false);
+  await press(tree, 'Change address');
+  await press(tree, 'Use Home');
+  expect(server.users.get('9111111111')!.defaultAddressId).toBe('a');
+  await press(tree, 'Delete Home');
+  await press(tree, 'Back');
+  expect(has(tree, '2 New Road, Dewas')).toBe(true);
 
-  let amc = advance(advance(sample('amc')));
-  for (let i = 0; i < 5; i++) {
-    amc = addSampleVisit(amc);
-  }
-  expect(amc.visits).toHaveLength(2);
+  await openTab(tree, 'Account');
+  await press(tree, 'Edit profile');
+  await type(tree, 'Your name', ' Asha K ');
+  await press(tree, 'Save');
+  expect(server.users.get('9111111111')!.name).toBe('Asha K');
+  expect(has(tree, 'Asha K')).toBe(true);
+}, 60000);
 
-  expect(newId([])).toBe('AD1001');
-  expect(newId([{ ...b, id: 'AD1007' }, b])).toBe('AD1008');
-});
+test('without internet: login and changes say so, a logged in app still opens', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const noInternet = expect.stringContaining('Check your internet');
+  let tree = await openApp();
+  await press(tree, 'Skip');
+  server.offline = true;
+  await type(tree, 'Mobile number', '9000000000');
+  await press(tree, 'Send OTP');
+  expect(alert).toHaveBeenLastCalledWith(expect.anything(), noInternet);
+  expect(has(tree, 'Enter OTP')).toBe(false);
+  server.offline = false;
+  await press(tree, 'Send OTP');
+  server.offline = true;
+  await type(tree, 'OTP', '1234');
+  await press(tree, 'Verify');
+  expect(has(tree, 'Check your internet')).toBe(true);
+  server.offline = false;
+  await press(tree, 'Verify');
+  await type(tree, 'Your name', 'Test');
+  await press(tree, 'Start');
+  await press(tree, 'Change address');
+  await addAddress(tree);
+  await closeApp(tree);
+
+  server.offline = true;
+  tree = await openApp();
+  expect(has(tree, '1 Test Street, Indore')).toBe(true);
+  await press(tree, 'Change address');
+  await press(tree, 'Delete Home');
+  expect(alert).toHaveBeenLastCalledWith(expect.anything(), noInternet);
+  expect(has(tree, '1 Test Street, Indore')).toBe(true);
+}, 60000);
+
+test('an ended login asks to log in again; only the same person finds the cart', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  let tree = await openHome();
+  await press(tree, 'Add Snake Plant');
+  await closeApp(tree);
+
+  server.logins.clear();
+  tree = await openApp();
+  expect(has(tree, 'Login with mobile number')).toBe(true);
+  expect(alert).toHaveBeenCalledTimes(1);
+  await logIn(tree);
+  expect(has(tree, 'Cart, 1 items')).toBe(true);
+
+  server.logins.clear();
+  await press(tree, 'Change address');
+  await addAddress(tree);
+  expect(alert).toHaveBeenCalledTimes(2);
+  await logIn(tree, '9222222222');
+  await type(tree, 'Your name', 'Other');
+  await press(tree, 'Start');
+  expect(has(tree, 'Cart, 0 items')).toBe(true);
+}, 60000);
+
+test('a slow answer neither runs twice nor replaces a newer one', async () => {
+  let tree = await openHome();
+  let release = () => {};
+  const slow = () => new Promise<void>(done => { release = done; });
+  await press(tree, 'Change address');
+  server.hold = slow();
+  await addAddress(tree);
+  await press(tree, 'Save address');
+  expect(server.calls.filter(c => c === 'POST /me/addresses')).toHaveLength(1);
+  await act(async () => release());
+  await closeApp(tree);
+
+  // The refresh at the start is slow; the address is deleted meanwhile.
+  server.hold = slow();
+  tree = await openApp();
+  await press(tree, 'Change address');
+  await press(tree, 'Delete Home');
+  await act(async () => release());
+  await settle();
+  expect(has(tree, '1 Test Street')).toBe(false);
+}, 60000);
+
+test('data from before the server: log in again, the cart stays', async () => {
+  await storage.setItem('state.v1', JSON.stringify({
+    loggedIn: true, name: 'Test', kind: 'Individual', mobile: '9000000000', addressId: 1,
+    addresses: [{ id: 1, kind: 'Home', line: 'x', city: 'y', pin: '452001' }],
+    cart: { snake: 2 }, wishlist: [], bookings: [], requests: [], seen: 0,
+  }));
+  const tree = await openApp();
+  await press(tree, 'Skip');
+  await logIn(tree);
+  await type(tree, 'Your name', 'Test');
+  await press(tree, 'Start');
+  expect(has(tree, 'Cart, 2 items')).toBe(true);
+}, 60000);
+
+test('prices, stock and items come from the server and stay without internet', async () => {
+  const find = (id: string) => server.catalog.products.find(p => p.id === id)!;
+  find('snake').price = 399;
+  server.catalog.products.push({
+    ...find('areca'), id: 'fern', name: 'Boston Fern', group: 'Ferns', home: 1, icon: 'no-such-icon',
+    photo: 'https://example.com/fern.jpg',
+  });
+  server.catalog.services = server.catalog.services.filter(x => x.id !== 'terrace');
+  server.catalog.services[0].photo = '/photos/new.jpg';
+  let tree = await openHome();
+  expect(has(tree, '₹399')).toBe(true);
+  expect(has(tree, 'https://example.com/fern.jpg')).toBe(true);
+  expect(has(tree, 'http://localhost:4000/photos/new.jpg')).toBe(true);
+  expect(has(tree, 'Terrace & Balcony Garden')).toBe(false);
+  await openTab(tree, 'Shop');
+  expect(has(tree, 'Ferns')).toBe(true);
+  await closeApp(tree);
+
+  server.offline = true;
+  tree = await openApp();
+  expect(has(tree, 'Boston Fern')).toBe(true);
+  await closeApp(tree);
+
+  // Damaged data or a wrong answer never reaches the screens.
+  await storage.setItem('catalog.v1', '{"services":1}');
+  server.offline = false;
+  server.catalog = { oops: true } as any;
+  tree = await openApp();
+  expect(has(tree, 'Terrace & Balcony Garden')).toBe(true);
+}, 60000);
+
+test('an item that is sold out or gone cannot be ordered', async () => {
+  const front = jest.spyOn(AppState, 'addEventListener');
+  // Without the apps that earlier tests left open.
+  front.mockClear();
+  const tree = await openHome();
+  const comeBack = async () => {
+    await act(async () => { jest.advanceTimersByTime(61_000); });
+    await act(async () => { front.mock.calls.forEach(([, listener]) => listener('active')); });
+    await settle();
+  };
+  await press(tree, 'Add Snake Plant');
+  await press(tree, 'Add Areca Palm');
+  await press(tree, 'Cart, 2 items');
+  await press(tree, 'Checkout');
+  await addAddress(tree);
+  expect(has(tree, 'Place order, ')).toBe(true);
+
+  server.catalog.products.find(p => p.id === 'snake')!.soldOut = true;
+  await comeBack();
+  expect(has(tree, 'Snake Plant is out of stock')).toBe(true);
+  expect(has(tree, 'Place order, ')).toBe(false);
+
+  server.catalog.products = server.catalog.products.filter(p => p.id !== 'snake');
+  await comeBack();
+  expect(has(tree, 'Place order, ')).toBe(true);
+  await press(tree, 'Back');
+  expect(has(tree, 'Cart (1 item)')).toBe(true);
+  await press(tree, 'Back');
+
+  await press(tree, 'Rent Tools');
+  await press(tree, 'Tractor 45 HP');
+  server.catalog.machines = server.catalog.machines.filter(m => m.id !== 'tractor');
+  await comeBack();
+  expect(has(tree, 'Not available any more')).toBe(true);
+}, 60000);
+
+test('a lost answer never books twice, and the cart stays until it is booked', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const tree = await openHome();
+  await press(tree, 'Add Snake Plant');
+  await press(tree, 'Cart, 1 items');
+  await press(tree, 'Checkout');
+  await addAddress(tree);
+  server.loseAnswers = true;
+  await press(tree, 'Place order, ₹498');
+  expect(alert).toHaveBeenLastCalledWith('Not booked yet', expect.stringContaining('internet'));
+  expect(has(tree, 'Place order, ₹498')).toBe(true);
+  server.loseAnswers = false;
+  await press(tree, 'Place order, ₹498');
+  expect(has(tree, 'Order placed')).toBe(true);
+  expect(server.activityOf('9000000000').bookings).toHaveLength(1);
+  await press(tree, 'Back to home');
+  expect(has(tree, 'Cart, 0 items')).toBe(true);
+}, 60000);
+
+test('a price that changed meanwhile is shown before booking', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const tree = await openHome();
+  await press(tree, 'Add Snake Plant');
+  await press(tree, 'Cart, 1 items');
+  await press(tree, 'Checkout');
+  await addAddress(tree);
+  server.catalog.products.find(p => p.id === 'snake')!.price = 400;
+  await press(tree, 'Place order, ₹498');
+  expect(alert).toHaveBeenLastCalledWith('Not booked yet', expect.stringContaining('₹449'));
+  expect(has(tree, 'Place order, ₹449')).toBe(true);
+}, 60000);
+
+test('plan, drone, service and project are sent with the choices on the page', async () => {
+  const tree = await openHome();
+  server.catalog.vendors.push({ id: 'v1', name: 'Green Team', city: 'Indore', kinds: ['service'] });
+  await press(tree, 'AMC Plans');
+  await addAddress(tree);
+  await press(tree, 'Basic Care');
+  await press(tree, 'Apply GARDEN15');
+  await press(tree, 'Start plan, ₹7,850');
+  expect(server.sent[0]).toMatchObject({
+    kind: 'amc', planId: 'basic', period: 'Yearly', total: 7850, coupon: 'GARDEN15',
+  });
+  await press(tree, 'View booking');
+  const plan = server.activityOf('9000000000').bookings[0];
+  server.move(plan);
+  server.move(plan);
+  plan.visits!.push({ at: Date.now(), text: 'Watered all beds' });
+  await news();
+  expect(has(tree, 'Watered all beds')).toBe(true);
+  await press(tree, 'Back');
+
+  await press(tree, 'Drone Spraying');
+  await type(tree, 'Area in acres', '2.5');
+  await press(tree, 'Book drone, ₹1,250');
+  expect(server.sent[1]).toMatchObject({ kind: 'drone', sprayId: 'pesticide', crop: 'Wheat', unit: 'Acre', area: 2.5 });
+  await press(tree, 'Back to home');
+
+  await press(tree, 'Business Projects');
+  await type(tree, 'Your requirement', 'Big lawn');
+  await press(tree, 'Ask for quotation');
+  expect(server.sent[2]).toMatchObject({ kind: 'b2b', need: 'Garden project', detail: 'Big lawn', visit: true });
+  await press(tree, 'View booking');
+  const project = server.activityOf('9000000000').bookings[0];
+  const bill = [{ label: 'Work', amount: 9000 }];
+  Object.assign(project, { step: 2, bill, quote: { version: 1, status: 'sent', bill, note: '6 days' } });
+  await news();
+  await press(tree, 'Ask for a change');
+  await type(tree, 'What should change?', 'cheaper');
+  await press(tree, 'Send');
+  expect(has(tree, 'You asked for a change')).toBe(true);
+  const less = [{ label: 'Work', amount: 8000 }];
+  Object.assign(project, { bill: less, quote: { version: 2, status: 'sent', bill: less, note: '6 days' } });
+  await news();
+  await press(tree, 'Approve quotation, ₹8,000');
+  expect(project.quote!.status).toBe('approved');
+}, 90000);
+
+test('banners, news, questions and replies come from the server', async () => {
+  server.catalog.banners.push({
+    id: 'b2', name: 'Monsoon sale', text: 'This week', button: 'Shop now', place: 'top', link: 'Shop',
+    photo: '/photos/sale.jpg',
+  });
+  server.catalog.banners = server.catalog.banners.filter(b => b.id !== 'amc');
+  server.catalog.notices = [{ id: 'n1', name: 'Holiday', text: 'Closed on Monday', createdAt: Date.now() }];
+  server.catalog.faqs = [{ id: 'f1', name: 'Open on Sunday?', answer: 'Yes, until noon.' }];
+  const tree = await openHome();
+  expect(has(tree, 'photos/sale.jpg')).toBe(true);
+  expect(has(tree, 'View AMC Plans')).toBe(false);
+  await press(tree, 'Updates, 1 new');
+  expect(has(tree, 'Closed on Monday')).toBe(true);
+  await press(tree, 'Back');
+  expect(has(tree, 'Updates, 0 new')).toBe(true);
+  await press(tree, 'Shop now');
+  await openTab(tree, 'Account');
+  await press(tree, 'Help and support');
+  await press(tree, 'Open on Sunday?');
+  expect(has(tree, 'Yes, until noon.')).toBe(true);
+  await press(tree, 'Ask a question');
+  await type(tree, 'Write your question', 'Do you come to Dewas?');
+  await press(tree, 'Send');
+  expect(has(tree, 'Waiting for reply')).toBe(true);
+  server.activityOf('9000000000').requests[0].reply = 'Yes, every week.';
+  await news();
+  expect(has(tree, 'Yes, every week.')).toBe(true);
+}, 60000);
 
 test('prices, coupons and dates', () => {
+  const { settings } = firstCatalog;
+  const coupon = (name: string) => firstCatalog.coupons.find(c => c.name === name)!;
   expect(rupees(110000)).toBe('₹1,10,000');
   expect(percentOff(449, 499)).toBe(10);
-  expect(deliveryFor(449)).toBe(49);
-  expect(deliveryFor(499)).toBe(0);
-  expect(discountFor(coupons.garden[1], 4999)).toBe(300);
-  expect(discountFor(coupons.farm[1], 900)).toBe(0);
+  expect(deliveryFor(449, settings)).toBe(49);
+  expect(deliveryFor(499, settings)).toBe(0);
+  expect(discountFor(coupon('GARDEN15'), 4999)).toBe(300);
+  expect(discountFor(coupon('FARM5'), 900)).toBe(0);
   expect(nextDays(2, new Date(2026, 11, 31))).toEqual(['Fri, 1 Jan', 'Sat, 2 Jan']);
 });

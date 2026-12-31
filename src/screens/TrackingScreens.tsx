@@ -8,16 +8,17 @@ import { BookingSummary, StatusTrack } from '../components/booking';
 import { BillCard, PaymentPicker } from '../components/forms';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
-import { Card, EmptyState, Facts, Field, IconTile, LinkRow, Note, Screen, SectionTitle } from '../components/ui';
-import { bookingPhotos } from '../data/bookingPhotos';
+import { Card, EmptyState, Facts, Field, IconTile, LinkRow, Screen, SectionTitle } from '../components/ui';
 import {
-  addSampleVisit, advance, answerQuote, Booking, canCancel, cancelBooking, Fact, isActive, isDone,
-  KIND_LABEL, QUOTED, STEPS, TOPICS, totalOf, TRAVEL_STEP, VISITS_RUNNING, waitsForAnswer,
+  Booking, canCancel, Fact, isActive, isDone, KIND_LABEL, QUOTED, STEPS, TOPICS, totalOf, TRAVEL_STEP, VISITS_RUNNING,
 } from '../data/bookings';
 import type { RootStackParamList } from '../navigation/types';
 import { dateLabel, rupees } from '../pricing';
 import { useApp } from '../state/AppState';
+import { useCatalog } from '../state/Catalog';
 import { colors, fonts } from '../theme';
+import { useAction } from '../useAction';
+import { useFresh } from '../useFresh';
 
 type Props<K extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, K>;
 
@@ -28,6 +29,7 @@ export const showBill = () =>
 
 export function DoneScreen({ navigation, route }: Props<'Done'>) {
   const insets = useSafeAreaInsets();
+  const { bookingPhotos } = useCatalog();
   const b = useApp().bookings.find(x => x.id === route.params.id);
   if (!b) {
     return <MissingBooking />;
@@ -100,7 +102,7 @@ function MissingBooking() {
         icon="calendarBlank"
         tone="blue"
         title="Booking not found"
-        text="It may have been removed from this phone."
+        text="It may belong to another login."
       />
     </Screen>
   );
@@ -109,13 +111,14 @@ function MissingBooking() {
 /* ---------- One booking ---------- */
 
 export function BookingScreen({ route }: Props<'Booking'>) {
-  const { bookings, updateBooking } = useApp();
+  const { bookings, cancelBooking } = useApp();
+  const { busy, run } = useAction();
+  useFresh();
   const [asking, setAsking] = useState(false);
   const b = bookings.find(x => x.id === route.params.id);
   if (!b) {
     return <MissingBooking />;
   }
-  const change = (fn: (x: Booking) => Booking) => updateBooking(b.id, fn);
   const label = KIND_LABEL[b.kind].toLowerCase();
   const rows: Fact[] = [['Booked on', dateLabel(new Date(b.createdAt))]];
   if (b.vendor) {
@@ -124,6 +127,12 @@ export function BookingScreen({ route }: Props<'Booking'>) {
   rows.push(['Address', b.address]);
   if (b.payment) {
     rows.push(['Payment', b.payment]);
+  }
+  if (b.paid > 0) {
+    rows.push(['Paid', rupees(b.paid)]);
+  }
+  if (b.refunded > 0) {
+    rows.push(['Returned to you', rupees(b.refunded)]);
   }
   rows.push(...b.details);
   const quoteOpen = !!b.quote && !b.cancelled && b.step === QUOTED;
@@ -139,26 +148,14 @@ export function BookingScreen({ route }: Props<'Booking'>) {
         <>
           <SectionTitle icon="clockCheck" tone="green" title="Status" />
           <StatusTrack steps={STEPS[b.kind]} at={b.step} />
-          {isActive(b) && !waitsForAnswer(b) && (
-            <>
-              <Note text="The vendor will update this status. For testing, you can move it yourself." />
-              <PrimaryButton
-                variant="outline"
-                icon="skipNext"
-                label="Test: next status"
-                style={s.gap}
-                onPress={() => change(x => advance(x))}
-              />
-            </>
-          )}
         </>
       )}
       {isActive(b) && TRAVEL_STEP[b.kind] === b.step && <Travelling vendor={b.vendor} />}
-      {quoteOpen && <Quotation key={b.quote!.version} booking={b} onChange={change} />}
+      {quoteOpen && <Quotation key={b.quote!.version} booking={b} />}
       {b.kind === 'amc' && !b.cancelled && b.step >= VISITS_RUNNING && (
-        <Visits booking={b} onChange={change} />
+        <Visits booking={b} />
       )}
-      {isDone(b) && <Review booking={b} onChange={change} />}
+      {isDone(b) && <Review booking={b} />}
       <SectionTitle icon="details" tone="blue" title="Details" />
       <Facts rows={rows} />
       {b.bill.length > 0 && !quoteOpen && (
@@ -175,7 +172,8 @@ export function BookingScreen({ route }: Props<'Booking'>) {
               variant="danger"
               label="Yes, cancel"
               style={s.gap}
-              onPress={() => change(cancelBooking)}
+              busy={busy}
+              onPress={() => run(() => cancelBooking(b.id))}
             />
             <PrimaryButton
               variant="outline"
@@ -196,27 +194,25 @@ export function BookingScreen({ route }: Props<'Booking'>) {
   );
 }
 
-function Travelling({ vendor = 'The vendor' }: { vendor?: string }) {
+function Travelling({ vendor }: { vendor?: string }) {
   return (
     <>
-      <SectionTitle icon="mapRadius" tone="red" title="Live tracking" />
-      <Card>
-        <View style={s.row}>
-          <IconTile icon="mapRadius" tone="green" />
-          <View style={s.body}>
-            <Text style={s.strong}>{vendor} is 2.4 km away</Text>
-            <Text style={s.small}>Updated just now</Text>
-          </View>
+      <SectionTitle icon="mapRadius" tone="red" title="On the way" />
+      <Card style={s.row}>
+        <IconTile icon="mapRadius" tone="green" />
+        <View style={s.body}>
+          <Text style={s.strong}>{vendor ?? 'Our team'} is on the way to you</Text>
         </View>
-        <Note text="Sample distance. With the server on, this is the vendor's real position." />
       </Card>
     </>
   );
 }
 
-type PartProps = { booking: Booking; onChange: (fn: (b: Booking) => Booking) => void };
+type PartProps = { booking: Booking };
 
-function Quotation({ booking: b, onChange }: PartProps) {
+function Quotation({ booking: b }: PartProps) {
+  const { answerQuote } = useApp();
+  const { busy, run } = useAction();
   const [mode, setMode] = useState<'read' | 'change' | 'decline'>('read');
   const [method, setMethod] = useState('UPI');
   const [message, setMessage] = useState('');
@@ -246,7 +242,10 @@ function Quotation({ booking: b, onChange }: PartProps) {
               <PrimaryButton
                 label={`Approve quotation, ${rupees(totalOf(b))}`}
                 style={s.gapBig}
-                onPress={() => onChange(x => answerQuote(x, { type: 'approve', payment: method }))}
+                busy={busy}
+                onPress={() =>
+                  run(() => answerQuote(b.id, { answer: 'approve', version: quote.version, payment: method }))
+                }
               />
               <PrimaryButton
                 variant="outline"
@@ -279,10 +278,15 @@ function Quotation({ booking: b, onChange }: PartProps) {
             label="Send"
             style={s.gap}
             disabled={!message.trim()}
-            onPress={() => {
-              onChange(x => answerQuote(x, { type: 'change', message: message.trim() }));
-              setMode('read');
-            }}
+            busy={busy}
+            onPress={() =>
+              run(async () => {
+                await answerQuote(b.id, {
+                  answer: 'change', version: quote.version, message: message.trim(),
+                });
+                setMode('read');
+              })
+            }
           />
           <PrimaryButton variant="outline" label="Back" style={s.gap} onPress={() => setMode('read')} />
         </Card>
@@ -295,7 +299,8 @@ function Quotation({ booking: b, onChange }: PartProps) {
             variant="danger"
             label="Yes, close it"
             style={s.gap}
-            onPress={() => onChange(x => answerQuote(x, { type: 'decline' }))}
+            busy={busy}
+            onPress={() => run(() => answerQuote(b.id, { answer: 'decline', version: quote.version }))}
           />
           <PrimaryButton
             variant="outline"
@@ -309,7 +314,7 @@ function Quotation({ booking: b, onChange }: PartProps) {
   );
 }
 
-function Visits({ booking: b, onChange }: PartProps) {
+function Visits({ booking: b }: PartProps) {
   const visits = b.visits ?? [];
   const total = b.visitsTotal ?? 0;
   const share = total ? Math.min(100, (visits.length / total) * 100) : 0;
@@ -336,20 +341,13 @@ function Visits({ booking: b, onChange }: PartProps) {
           </View>
         ))}
       </Card>
-      {isActive(b) && visits.length < total && (
-        <PrimaryButton
-          variant="outline"
-          icon="skipNext"
-          label="Test: add a visit"
-          style={s.gap}
-          onPress={() => onChange(x => addSampleVisit(x))}
-        />
-      )}
     </>
   );
 }
 
-function Review({ booking: b, onChange }: PartProps) {
+function Review({ booking: b }: PartProps) {
+  const { review } = useApp();
+  const { busy, run } = useAction();
   const [stars, setStars] = useState(0);
   const [text, setText] = useState('');
   const shown = b.rating ?? stars;
@@ -384,7 +382,8 @@ function Review({ booking: b, onChange }: PartProps) {
             <PrimaryButton
               label="Send review"
               style={s.gap}
-              onPress={() => onChange(x => ({ ...x, rating: stars, review: text.trim() }))}
+              busy={busy}
+              onPress={() => run(() => review(b.id, stars, text.trim()))}
             />
           </>
         )}
@@ -441,6 +440,7 @@ function Actions({ booking: b }: { booking: Booking }) {
 export function RequestScreen({ navigation, route }: Props<'Request'>) {
   const { topic, bookingId } = route.params;
   const { bookings, sendRequest } = useApp();
+  const { busy, run } = useAction();
   const [text, setText] = useState('');
   const booking = bookings.find(b => b.id === bookingId);
   const { title, hint, after } = TOPICS[topic];
@@ -449,13 +449,15 @@ export function RequestScreen({ navigation, route }: Props<'Request'>) {
       Alert.alert(title, 'Write a short message first.');
       return;
     }
-    sendRequest(topic, text.trim(), bookingId);
-    navigation.replace('Help');
+    run(async () => {
+      await sendRequest(topic, text.trim(), bookingId);
+      navigation.replace('Help');
+    });
   };
   return (
     <Screen
       title={title}
-      footer={<PrimaryButton label="Send" onPress={send} />}
+      footer={<PrimaryButton label="Send" busy={busy} onPress={send} />}
     >
       {booking && <BookingSummary booking={booking} />}
       <View style={booking && s.gap}>

@@ -1,0 +1,83 @@
+import { useEffect, useState } from 'react';
+import { api, ApiError, BookingKind, Dashboard as Data } from './api';
+import { rupees } from './common';
+
+function Attention({ title, none, items, href }: { title: string; none: string; items: Data['soldOut']; href: string }) {
+  return (
+    <section className="panel">
+      <h2>{title}</h2>
+      {items.length === 0 ? (
+        <p className="quiet">{none}</p>
+      ) : (
+        <>
+          <ul>{items.slice(0, 8).map(x => <li key={x.id}>{x.name}</li>)}</ul>
+          <a href={href}>{items.length > 8 ? `See all ${items.length}` : 'Open the list'}</a>
+        </>
+      )}
+    </section>
+  );
+}
+
+const card = (x: { id: string; title: string; n: number | string; note: string }) => (
+  <a key={x.id} href={`#${x.id}`} className="panel">
+    <span>{x.title}</span>
+    <strong>{x.n.toLocaleString('en-IN')}</strong>
+    <small>{x.note}</small>
+  </a>
+);
+
+export default function Dashboard({ onLoggedOut }: { onLoggedOut: () => void }) {
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api.dashboard().then(setData, (problem: ApiError) => {
+      if (problem.status === 401) {
+        onLoggedOut();
+      }
+      setError(problem.message);
+    });
+  }, [onLoggedOut]);
+
+  /** Unfinished bookings of these kinds, and how many nobody has looked after yet. */
+  const work = (id: string, title: string, kinds: BookingKind[]) => {
+    const sum = (key: 'open' | 'fresh') => kinds.reduce((n, k) => n + data!.bookings[k][key], 0);
+    const fresh = sum('fresh');
+    return { id: fresh ? `${id}/new` : `${id}/open`, title, n: sum('open'), note: fresh ? `${fresh} new` : 'Nothing new' };
+  };
+  const hidden = (n: number) => (n ? `${n} hidden from the app` : 'All shown in the app');
+  return (
+    <main>
+      <h1>Dashboard</h1>
+      <p role="alert" className="message bad">{error}</p>
+      {data && (
+        <>
+          <h2 className="block-title">Not finished yet</h2>
+          <div className="counts">
+            {[
+              work('bookings', 'Service bookings', ['service', 'amc', 'b2b']),
+              work('orders', 'Product orders', ['order']),
+              work('rentals', 'Machine rentals', ['rental']),
+              work('drones', 'Drone bookings', ['drone']),
+              { id: 'support', title: 'Support', n: data.waiting, note: 'Waiting for a reply' },
+              { id: 'vendors/hidden', title: 'Vendors', n: data.vendors, note: 'Not approved' },
+            ].map(card)}
+          </div>
+          <h2 className="block-title">Overview</h2>
+          <div className="counts">
+            {[
+              { id: 'payments', title: 'Received', n: rupees(data.received), note: `Last 30 days, ${rupees(data.refunded)} returned` },
+              { id: 'customers', title: 'Customers', n: data.customers, note: `${data.newCustomers} new in the last 7 days` },
+              { id: 'products', title: 'Products', n: data.products.shown, note: hidden(data.products.hidden) },
+              { id: 'services', title: 'Services', n: data.services.shown, note: hidden(data.services.hidden) },
+              { id: 'machines', title: 'Machines', n: data.machines.shown, note: hidden(data.machines.hidden) },
+            ].map(card)}
+          </div>
+          <div className="attention">
+            <Attention title="Out of stock" none="Every product is in stock." items={data.soldOut} href="#products/out" />
+            <Attention title="Booked machines" none="Every machine is available." items={data.booked} href="#machines/out" />
+          </div>
+        </>
+      )}
+    </main>
+  );
+}

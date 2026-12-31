@@ -87,6 +87,8 @@ const glyphs = {
 };
 
 export type IconName = keyof typeof glyphs;
+export const isIcon = (name: string | null): name is IconName =>
+  name !== null && Object.hasOwn(glyphs, name);
 
 type Props = {
   name: IconName;

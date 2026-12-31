@@ -1,0 +1,197 @@
+export type Kind =
+  | 'products' | 'services' | 'machines' | 'plans' | 'sprays' | 'coupons' | 'vendors' | 'banners'
+  | 'notices' | 'faqs';
+/** One row of a list; which fields it has depends on the kind, see fields.ts. */
+export type Item = {
+  id: string;
+  name: string;
+  group?: string;
+  photo?: string | null;
+  active: boolean;
+  updatedAt: string;
+  [field: string]: unknown;
+};
+type Person = { name: string | null; mobile: string };
+type Short = { id: string; name: string };
+type Shown = { shown: number; hidden: number };
+export type BookingKind = 'service' | 'amc' | 'order' | 'rental' | 'drone' | 'b2b';
+export type Dashboard = {
+  customers: number;
+  newCustomers: number;
+  products: Shown;
+  services: Shown;
+  machines: Shown;
+  soldOut: Short[];
+  booked: Short[];
+  bookings: Record<BookingKind, { open: number; fresh: number }>;
+  /** Requests without a reply. */
+  waiting: number;
+  /** Vendors that are not approved. */
+  vendors: number;
+  /** In the last 30 days. */
+  received: number;
+  refunded: number;
+};
+export type Page<T> = { total: number; rows: T[] };
+export type Customer = {
+  id: string;
+  name: string | null;
+  mobile: string;
+  kind: string;
+  createdAt: string;
+  defaultAddressId: string | null;
+  bookings: number;
+  addresses: { id: string; kind: string; line: string; city: string; pin: string }[];
+};
+export type BookingRow = {
+  number: number;
+  id: string;
+  kind: BookingKind;
+  title: string;
+  when: string;
+  customer: Person;
+  vendor: string | null;
+  status: string;
+  state: 'new' | 'open' | 'done' | 'cancelled';
+  total: number;
+  paid: number;
+  createdAt: string;
+};
+type Line = { label: string; amount: number };
+export type Payment = {
+  id: number; kind: 'received' | 'refund' | 'payout'; amount: number; method: string; note: string;
+  by: string; at: string;
+};
+export type Booking = {
+  number: number;
+  id: string;
+  kind: BookingKind;
+  title: string;
+  when: string;
+  address: string;
+  user: Person & { kind: string };
+  details: [string, string][];
+  bill: Line[];
+  total: number;
+  deposit: number;
+  payment: string | null;
+  step: number;
+  steps: string[];
+  status: string;
+  cancelled: boolean;
+  open: boolean;
+  /** Name of the next step; null when there is none for the admin. */
+  next: string | null;
+  canQuote: boolean;
+  canVisit: boolean;
+  vendorId: string | null;
+  vendorName: string | null;
+  vendors: { id: string; name: string; city: string; mobile: string }[];
+  visitsTotal: number | null;
+  visits: { id: number; text: string; at: string }[];
+  quote: { version: number; status: string; bill: Line[]; note: string; message?: string } | null;
+  rating: number | null;
+  review: string | null;
+  events: { id: number; text: string; own: boolean; at: string }[];
+  payments: Payment[];
+  received: number;
+  refunded: number;
+  requests: { id: number; text: string; reply: string | null; topic: string }[];
+  createdAt: string;
+};
+export type VendorMoney = Short & { jobs: number; earned: number; paid: number; due: number };
+export type Money = Page<
+  Payment & { bookingId: string | null; vendor: Short | null; booking: { title: string; user: Person } | null }
+> & {
+  received: number; refunded: number; paidOut: number; due: number; toReturn: number; vendors: VendorMoney[];
+};
+export type Review = {
+  number: number; id: string; title: string; vendorName: string | null; rating: number; review: string;
+  reviewedAt: string; user: Person;
+};
+export type Reviews = Page<Review> & { stars: { n: number; count: number }[] };
+export type Request = {
+  id: number; topic: string; text: string; reply: string | null; repliedAt: string | null;
+  createdAt: string; user: Person; bookingId: string | null; booking: { title: string; kind: BookingKind } | null;
+};
+export type Report = {
+  received: number; refunded: number; paidOut: number;
+  kinds: {
+    kind: BookingKind; count: number; done: number; open: number; cancelled: number; value: number;
+    commission: number;
+  }[];
+  top: { name: string; count: number }[];
+  rows: {
+    id: string; createdAt: string; kind: BookingKind; title: string; customer: string | null;
+    mobile: string; vendor: string | null; status: string; total: number; deposit: number;
+    received: number; refunded: number;
+  }[];
+};
+export type Settings = { deliveryFee: number; freeFrom: number; crops: string[] };
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(method: string, path: string, body?: object | File): Promise<T> {
+  const file = body instanceof File;
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(`/v1/admin${path}`, {
+      method,
+      headers: body && { 'Content-Type': file ? body.type : 'application/json' },
+      body: file ? body : body && JSON.stringify(body),
+    });
+    text = await response.text();
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check that it is running.');
+  }
+  let data: any;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    data = undefined;
+  }
+  if (!response.ok) {
+    const known = response.status !== 500 && typeof data?.message === 'string';
+    throw new ApiError(response.status, known ? data.message : 'Something went wrong. Try again.');
+  }
+  return data;
+}
+
+const ask = (values: Record<string, string | number>) =>
+  `?${new URLSearchParams(Object.entries(values).map(([key, value]) => [key, String(value)]))}`;
+
+export const api = {
+  me: () => request<{ email: string }>('GET', '/me'),
+  logIn: (email: string, password: string) =>
+    request<{ email: string }>('POST', '/login', { email, password }),
+  logOut: () => request<void>('POST', '/logout'),
+  dashboard: () => request<Dashboard>('GET', '/dashboard'),
+  customers: (q: string, page: number) => request<Page<Customer>>('GET', '/customers' + ask({ q, page })),
+  list: (kind: Kind) => request<Item[]>('GET', `/lists/${kind}`),
+  add: (kind: Kind, item: object) => request<Item>('POST', `/lists/${kind}`, item),
+  change: (kind: Kind, id: string, item: object) =>
+    request<Item>('PUT', `/lists/${kind}/${encodeURIComponent(id)}`, item),
+  bookings: (kinds: string, state: string, q: string, page: number) =>
+    request<Page<BookingRow>>('GET', '/bookings' + ask({ kinds, state, q, page })),
+  booking: (number: number) => request<Booking>('GET', `/bookings/${number}`),
+  /** `what`: step, vendor, visit, quote, cancel or payment. */
+  work: (number: number, what: string, body: object) =>
+    request<Booking>('POST', `/bookings/${number}/${what}`, body),
+  payments: (page: number) => request<Money>('GET', '/payments' + ask({ page })),
+  payout: (body: object) => request<unknown>('POST', '/payouts', body),
+  report: (from: string, to: string) => request<Report>('GET', '/report' + ask({ from, to })),
+  reviews: (page: number) => request<Reviews>('GET', '/reviews' + ask({ page })),
+  requests: (state: string, page: number) =>
+    request<Page<Request>>('GET', '/requests' + ask({ state, page })),
+  reply: (id: number, text: string) => request<unknown>('POST', `/requests/${id}/reply`, { text }),
+  settings: () => request<Settings>('GET', '/settings'),
+  saveSettings: (body: object) => request<Settings>('PUT', '/settings', body),
+  savePhoto: (file: File) => request<{ photo: string }>('POST', '/photos', file),
+};

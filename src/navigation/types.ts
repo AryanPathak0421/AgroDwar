@@ -3,7 +3,7 @@ import type { Topic } from '../data/bookings';
 export type RootStackParamList = {
   Welcome: undefined;
   Login: undefined;
-  Otp: undefined;
+  Otp: { mobile: string };
   About: undefined;
   Tabs: { screen: 'Home' | 'Shop' | 'Bookings' | 'Account' } | undefined;
   Services: undefined;

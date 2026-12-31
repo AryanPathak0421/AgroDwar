@@ -13,7 +13,6 @@ import {
   Hero,
   IconTile,
   LinkRow,
-  Note,
   OptionList,
   Screen,
   SectionTitle,
@@ -30,11 +29,13 @@ import {
   TOPICS,
   totalOf,
 } from '../data/bookings';
-import { bookingPhotos } from '../data/bookingPhotos';
 import { credits } from '../data/credits';
 import { dateLabel, rupees } from '../pricing';
 import { AccountKind, useApp } from '../state/AppState';
+import { useCatalog } from '../state/Catalog';
 import { colors, fonts, shadow, Tone, tones } from '../theme';
+import { useAction } from '../useAction';
+import { useFresh } from '../useFresh';
 import { showBill } from './TrackingScreens';
 
 const useNav = () => useNavigation<any>();
@@ -67,6 +68,7 @@ export function BookingsScreen() {
   const navigation = useNav();
   const { bookings } = useApp();
   const [tab, setTab] = useState('Active');
+  useFresh();
   const list = bookings.filter(filters[tab]);
   return (
     <Screen title="My Bookings" back={false}>
@@ -187,7 +189,7 @@ export function AccountScreen() {
   const askLogOut = () =>
     Alert.alert(
       'Log out?',
-      'Your cart and wishlist on this phone will be cleared.',
+      'Your cart and wishlist on this phone will be cleared. Your bookings are kept.',
       [
         { text: 'Stay' },
         {
@@ -286,15 +288,17 @@ export function EditProfileScreen() {
   const app = useApp();
   const [name, setName] = useState(app.name);
   const [kind, setKind] = useState<string>(app.kind);
-  const save = () => {
-    app.setProfile(name.trim(), kind as AccountKind);
-    navigation.goBack();
-  };
+  const { busy, run } = useAction();
+  const save = () =>
+    run(async () => {
+      await app.saveProfile(name.trim(), kind as AccountKind);
+      navigation.goBack();
+    });
   return (
     <Screen
       title="Edit profile"
       footer={
-        <PrimaryButton label="Save" disabled={!name.trim()} onPress={save} />
+        <PrimaryButton label="Save" busy={busy} disabled={!name.trim()} onPress={save} />
       }
     >
       <Hero
@@ -324,13 +328,14 @@ export function EditProfileScreen() {
 
 const paidTag = (b: Booking) =>
   b.cancelled
-    ? ({ label: 'Cancelled', tone: 'red' } as const)
-    : isDone(b) && b.payment === 'Cash'
+    ? ({ label: b.refunded > 0 && b.refunded >= b.paid ? 'Returned' : 'Cancelled', tone: 'red' } as const)
+    : b.paid >= totalOf(b)
     ? ({ label: 'Paid', tone: 'green' } as const)
     : ({ label: 'Not paid yet', tone: 'gold' } as const);
 
 export function PaymentsScreen() {
   const navigation = useNav();
+  const { bookingPhotos } = useCatalog();
   const bills = useApp().bookings.filter(b => totalOf(b) > 0);
   if (!bills.length) {
     return (
@@ -396,10 +401,16 @@ export function PaymentsScreen() {
 export function UpdatesScreen() {
   const navigation = useNav();
   const { bookings, markSeen } = useApp();
-  const updates = bookings
-    .flatMap(b =>
-      b.history.map((h, i) => ({ ...h, key: `${b.id} ${i}`, booking: b })),
-    )
+  const { notices } = useCatalog();
+  useFresh();
+  const updates = [
+    ...bookings.flatMap(b =>
+      b.history.map((h, i) => ({
+        key: `${b.id} ${i}`, at: h.at, title: b.title, text: h.text, id: b.id as string | null,
+      })),
+    ),
+    ...notices.map(n => ({ key: n.id, at: n.createdAt, title: n.name, text: n.text, id: null })),
+  ]
     .sort((x, y) => y.at - x.at);
   const count = updates.length;
   useEffect(() => markSeen(count), [count, markSeen]);
@@ -416,17 +427,18 @@ export function UpdatesScreen() {
       {updates.map(u => (
         <Pressable
           key={u.key}
-          accessibilityRole="button"
-          accessibilityLabel={`${u.booking.title}, ${u.text}`}
-          onPress={() => navigation.navigate('Booking', { id: u.booking.id })}
+          accessibilityRole={u.id ? 'button' : 'text'}
+          accessibilityLabel={`${u.title}, ${u.text}`}
+          disabled={!u.id}
+          onPress={() => navigation.navigate('Booking', { id: u.id })}
         >
           <Card style={s.update}>
             <IconTile icon="bellOutline" tone="yellow" size={42} />
             <View style={s.updateBody}>
-              <Text style={s.strong}>{u.booking.title}</Text>
+              <Text style={s.strong}>{u.title}</Text>
               <Text style={s.by}>{u.text}</Text>
               <Text style={s.by}>
-                {u.booking.id}, {dateLabel(new Date(u.at))}
+                {[u.id, dateLabel(new Date(u.at))].filter(Boolean).join(', ')}
               </Text>
             </View>
           </Card>
@@ -439,6 +451,7 @@ export function UpdatesScreen() {
 export function AddressesScreen() {
   const { addresses, address, selectAddress, removeAddress } = useApp();
   const [adding, setAdding] = useState(false);
+  const { busy, run } = useAction();
   return (
     <Screen title="Addresses">
       {addresses.map(a => {
@@ -449,8 +462,9 @@ export function AddressesScreen() {
             accessibilityRole="radio"
             accessibilityLabel={`Use ${a.kind}`}
             accessibilityState={{ selected: on }}
-            onPress={() => selectAddress(a.id)}
-            style={[s.address, on && s.addressOn]}
+            disabled={busy}
+            onPress={() => run(() => selectAddress(a.id))}
+            style={[s.address, on && s.addressOn, busy && s.waiting]}
           >
             <Icon
               name={on ? 'radioOn' : 'radioOff'}
@@ -465,7 +479,8 @@ export function AddressesScreen() {
               accessibilityRole="button"
               accessibilityLabel={`Delete ${a.kind}`}
               hitSlop={12}
-              onPress={() => removeAddress(a.id)}
+              disabled={busy}
+              onPress={() => run(() => removeAddress(a.id))}
             >
               <Icon name="delete" size={22} color={colors.danger} />
             </Pressable>
@@ -488,32 +503,11 @@ export function AddressesScreen() {
   );
 }
 
-const questions = [
-  [
-    'How do I book a service?',
-    'Open Services, choose one, pick a date and vendor, then confirm.',
-  ],
-  [
-    'Can I cancel?',
-    'Yes, until the vendor is on the way or the order is shipped.',
-  ],
-  [
-    'When is my rental deposit returned?',
-    'After the machine comes back and is checked by the owner.',
-  ],
-  [
-    'How do I return a product?',
-    'Open the delivered order in My Bookings and tap Return or exchange.',
-  ],
-  [
-    'How do I get a quotation for a big project?',
-    'Open Business Projects on Home and write your need.',
-  ],
-];
-
 export function HelpScreen() {
   const navigation = useNav();
   const { requests } = useApp();
+  const { faqs } = useCatalog();
+  useFresh();
   const [open, setOpen] = useState<string | null>(null);
   return (
     <Screen title="Help and support">
@@ -535,23 +529,31 @@ export function HelpScreen() {
             <Card key={r.id} style={s.request}>
               <View style={s.between}>
                 <Text style={s.strong}>{TOPICS[r.topic].title}</Text>
-                <Tag label="Waiting for reply" tone="gold" />
+                <Tag
+                  label={r.reply ? 'Answered' : 'Waiting for reply'}
+                  tone={r.reply ? 'green' : 'gold'}
+                />
               </View>
               <Text style={s.by}>{requestLine(r)}</Text>
               <Text style={s.answer}>{r.text}</Text>
+              {!!r.reply && (
+                <View style={s.reply}>
+                  <Text style={s.strong}>Agro Dwar</Text>
+                  <Text style={s.answer}>{r.reply}</Text>
+                </View>
+              )}
             </Card>
           ))}
-          <Note text="Test version: requests stay on this phone. With the server on, they reach the support team." />
         </>
       )}
       <SectionTitle icon="help" tone="yellow" title="Common questions" />
-      {questions.map(([q, a]) => (
+      {faqs.map(({ id, name: q, answer }) => (
         <Pressable
-          key={q}
+          key={id}
           accessibilityRole="button"
           accessibilityLabel={q}
-          accessibilityState={{ expanded: open === q }}
-          onPress={() => setOpen(open === q ? null : q)}
+          accessibilityState={{ expanded: open === id }}
+          onPress={() => setOpen(open === id ? null : id)}
           style={s.question}
         >
           <View style={s.row}>
@@ -560,10 +562,10 @@ export function HelpScreen() {
               name="chevronDown"
               size={22}
               color={colors.muted}
-              style={open === q && s.flip}
+              style={open === id && s.flip}
             />
           </View>
-          {open === q && <Text style={s.answer}>{a}</Text>}
+          {open === id && <Text style={s.answer}>{answer}</Text>}
         </Pressable>
       ))}
     </Screen>
@@ -619,6 +621,7 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
   },
   request: { marginBottom: 10 },
+  reply: { marginTop: 10, padding: 12, borderRadius: 12, backgroundColor: colors.selected },
   update: { marginBottom: 10, flexDirection: 'row', alignItems: 'center' },
   updateBody: { flex: 1, marginLeft: 10 },
   address: {
@@ -632,6 +635,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     ...shadow,
   },
+  waiting: { opacity: 0.6 },
   addressOn: { borderColor: colors.accent, backgroundColor: colors.selected },
   addressBody: { flex: 1, marginHorizontal: 10 },
   addressText: {

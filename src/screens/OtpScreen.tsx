@@ -7,15 +7,18 @@ import PrimaryButton from '../components/PrimaryButton';
 import type { RootStackParamList } from '../navigation/types';
 import { useApp } from '../state/AppState';
 import { colors, fonts } from '../theme';
+import { useAction } from '../useAction';
 
 const LENGTH = 4;
-/** Sample code only. The backend must send and check the real OTP. */
-const SAMPLE_OTP = '1234';
+/** The server's OTP_TEST_CODE. Remove this and the note below once real SMS is sent. */
+const TEST_OTP = '1234';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Otp'>;
 
-export default function OtpScreen({ navigation }: Props) {
-  const { mobile } = useApp();
+export default function OtpScreen({ navigation, route }: Props) {
+  const { mobile } = route.params;
+  const { logIn } = useApp();
+  const { busy, run } = useAction();
   const [code, setCode] = useState('');
   const [focused, setFocused] = useState(false);
   const [error, setError] = useState('');
@@ -27,12 +30,24 @@ export default function OtpScreen({ navigation }: Props) {
   const verify = () => {
     if (code.length !== LENGTH) {
       setError('Enter the 4 digit OTP');
-    } else if (code !== SAMPLE_OTP) {
-      setCode('');
-      setError('Wrong OTP. Please try again.');
-    } else {
-      navigation.replace('About');
+      return;
     }
+    setError('');
+    run(
+      async () => {
+        if (await logIn(mobile, code)) {
+          navigation.replace('About');
+        } else {
+          navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
+        }
+      },
+      problem => {
+        if (problem.status === 401) {
+          setCode('');
+        }
+        setError(problem.message);
+      },
+    );
   };
 
   return (
@@ -71,10 +86,10 @@ export default function OtpScreen({ navigation }: Props) {
       <View style={s.note}>
         <Icon name="info" size={18} color={colors.noteText} />
         <Text style={s.noteText}>
-          Test version: no SMS is sent. Use OTP {SAMPLE_OTP}.
+          Test version: no SMS is sent. Use OTP {TEST_OTP}.
         </Text>
       </View>
-      <PrimaryButton label="Verify" style={s.verify} onPress={verify} />
+      <PrimaryButton label="Verify" busy={busy} style={s.verify} onPress={verify} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Change number"

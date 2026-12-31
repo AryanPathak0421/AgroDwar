@@ -1,23 +1,51 @@
 import React, { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, ImageSourcePropType, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import Video, { ViewType } from 'react-native-video';
 import { colors, fonts } from '../theme';
 import Icon from './Icon';
 
-/** Silent looping video. The photo below it shows until the video is ready, or if it fails. */
-export default function HomeBanner({ onPress }: { onPress: () => void }) {
+type Banner = {
+  id: string; name: string; text: string; button: string; link: string; photo?: ImageSourcePropType;
+};
+
+/** One banner fills the width; more can be swiped. */
+export default function HomeBanners({ banners, onOpen }: { banners: Banner[]; onOpen: (link: string) => void }) {
+  const { width } = useWindowDimensions();
+  return (
+    <ScrollView
+      horizontal
+      pagingEnabled
+      scrollEnabled={banners.length > 1}
+      showsHorizontalScrollIndicator={false}
+    >
+      {banners.map(b => (
+        <View key={b.id} style={{ width }}>
+          <HomeBanner banner={b} onPress={() => onOpen(b.link)} />
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+/**
+ * Without a photo of its own it shows the silent looping video; the photo below the video
+ * shows until it is ready, or if it fails.
+ */
+function HomeBanner({ banner, onPress }: { banner: Banner; onPress: () => void }) {
   const focused = useIsFocused();
   const [ready, setReady] = useState(false);
+  // The last word is lime.
+  const [, start, last] = /^([\s\S]*?)(\S+)\s*$/.exec(banner.name) ?? ['', '', ''];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Book a Service"
+      accessibilityLabel={banner.button}
       onPress={onPress}
       style={s.banner}
     >
-      <Image source={require('../assets/photos/banner.jpg')} style={s.fill} resizeMode="cover" />
-      <View pointerEvents="none" style={[s.fill, !ready && s.hidden]}>
+      <Image source={banner.photo ?? require('../assets/photos/banner.jpg')} style={s.fill} resizeMode="cover" />
+      {!banner.photo && <View pointerEvents="none" style={[s.fill, !ready && s.hidden]}>
         <Video
           source={require('../assets/video/banner.mp4')}
           style={s.video}
@@ -33,14 +61,15 @@ export default function HomeBanner({ onPress }: { onPress: () => void }) {
           onReadyForDisplay={() => setReady(true)}
           onError={() => setReady(false)}
         />
-      </View>
+      </View>}
       <Image source={require('../assets/photos/fade.png')} style={s.fill} resizeMode="stretch" />
-      <Text style={s.title}>
-        Transform{'\n'}Your Space{'\n'}with <Text style={s.lime}>Greenery</Text>
+      <Text style={s.title} numberOfLines={3}>
+        {start}
+        <Text style={s.lime}>{last}</Text>
       </Text>
-      <Text style={s.text}>Plant. Design. Maintain.</Text>
+      <Text style={s.text} numberOfLines={1}>{banner.text}</Text>
       <View style={s.button}>
-        <Text style={s.buttonText}>Book a Service</Text>
+        <Text style={s.buttonText}>{banner.button}</Text>
         <Icon name="arrowRight" size={14} color={colors.dark} style={s.arrow} />
       </View>
     </Pressable>

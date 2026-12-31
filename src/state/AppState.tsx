@@ -1,24 +1,29 @@
 import React, { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Booking, BookingDraft, createBooking, newId, TeamRequest, Topic } from '../data/bookings';
+import { AppState as Phone } from 'react-native';
+import type { Booking, TeamRequest, Topic } from '../data/bookings';
+import {
+  AccountKind, Activity, Address, AddressInput, api, ApiError, BookingInput, isActivity, LoginEnded, Me,
+  PaymentInput, QuoteAnswer,
+} from '../api';
+import { useCatalog } from './Catalog';
 import { emptyState, SavedState, saveState } from './storage';
 
-export type AccountKind = 'Individual' | 'Business';
-export type AddressInput = { kind: string; line: string; city: string; pin: string };
-export type Address = AddressInput & { id: number };
+export type { AccountKind, Address, AddressInput };
 
 type AppState = {
   name: string;
   kind: AccountKind;
   mobile: string;
+  /** Checks the OTP. True when the profile page must still be filled in. */
+  logIn: (mobile: string, code: string) => Promise<boolean>;
   /** Also completes the login. */
-  setProfile: (name: string, kind: AccountKind) => void;
-  setMobile: (mobile: string) => void;
+  saveProfile: (name: string, kind: AccountKind) => Promise<void>;
   addresses: Address[];
   /** The address that new bookings use. */
   address: Address | null;
-  addAddress: (address: AddressInput) => void;
-  selectAddress: (id: number) => void;
-  removeAddress: (id: number) => void;
+  addAddress: (address: AddressInput) => Promise<void>;
+  selectAddress: (id: string) => Promise<void>;
+  removeAddress: (id: string) => Promise<void>;
   cart: Record<string, number>;
   cartCount: number;
   setQuantity: (productId: string, quantity: number) => void;
@@ -28,11 +33,15 @@ type AppState = {
   toggleWish: (productId: string) => void;
   /** Newest first. */
   bookings: Booking[];
-  /** Saves a sample booking and returns its id. */
-  book: (draft: BookingDraft) => string;
-  updateBooking: (id: string, change: (b: Booking) => Booking) => void;
+  /** Books at the chosen address and returns the id. The same `key` never books twice. */
+  book: (input: BookingInput, key: string, payment?: PaymentInput) => Promise<string>;
+  cancelBooking: (id: string) => Promise<void>;
+  answerQuote: (id: string, answer: QuoteAnswer) => Promise<void>;
+  review: (id: string, rating: number, text: string) => Promise<void>;
+  /** Asks the server for news about bookings and requests. Stays silent without internet. */
+  refresh: () => Promise<void>;
   requests: TeamRequest[];
-  sendRequest: (topic: Topic, text: string, bookingId?: string) => void;
+  sendRequest: (topic: Topic, text: string, bookingId?: string) => Promise<void>;
   /** Number of updates the person has already opened. */
   seen: number;
   markSeen: (count: number) => void;
@@ -41,14 +50,26 @@ type AppState = {
 
 const Context = createContext<AppState | null>(null);
 
-/** Sample state, kept on this phone only. Swap these setters for API calls later. */
-export function AppStateProvider({ saved, children }: { saved: SavedState; children: ReactNode }) {
+type Props = {
+  saved: SavedState;
+  /** Called when the server no longer accepts the login. */
+  onLoginEnded: () => void;
+  children: ReactNode;
+};
+
+/**
+ * Login, profile, addresses, bookings and requests live on the server; the phone keeps a copy
+ * to show at once. Cart and wishlist are on this phone only.
+ */
+export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
+  const { product } = useCatalog();
+  const [token, setToken] = useState(saved.token);
   const [loggedIn, setLoggedIn] = useState(saved.loggedIn);
   const [name, setName] = useState(saved.name);
   const [kind, setKind] = useState<AccountKind>(saved.kind);
   const [mobile, setMobile] = useState(saved.mobile);
   const [addresses, setAddresses] = useState<Address[]>(saved.addresses);
-  const [addressId, setAddressId] = useState<number | null>(saved.addressId);
+  const [addressId, setAddressId] = useState<string | null>(saved.addressId);
   const [cart, setCart] = useState<Record<string, number>>(saved.cart);
   const [wishlist, setWishlist] = useState<string[]>(saved.wishlist);
   const [bookings, setBookings] = useState<Booking[]>(saved.bookings);
@@ -63,27 +84,139 @@ export function AppStateProvider({ saved, children }: { saved: SavedState; child
       return;
     }
     saveState({
-      loggedIn, name, kind, mobile, addresses, addressId, cart, wishlist, bookings, requests, seen,
+      token, loggedIn, name, kind, mobile, addresses, addressId, cart, wishlist, bookings, requests, seen,
     });
-  }, [loggedIn, name, kind, mobile, addresses, addressId, cart, wishlist, bookings, requests, seen]);
+  }, [
+    token, loggedIn, name, kind, mobile, addresses, addressId, cart, wishlist, bookings, requests,
+    seen,
+  ]);
 
-  const setProfile = useCallback((nextName: string, nextKind: AccountKind) => {
-    setName(nextName);
-    setKind(nextKind);
-    setLoggedIn(true);
+  /** The login in use right now; an answer that belongs to an older one is dropped. */
+  const loginRef = useRef(saved.token);
+  const keepToken = useCallback((next: string | null) => {
+    loginRef.current = next;
+    setToken(next);
+  }, []);
+  const showMe = useCallback((me: Me) => {
+    setName(me.name ?? emptyState.name);
+    setKind(me.kind);
+    setMobile(me.mobile);
+    setAddresses(me.addresses);
+    setAddressId(me.defaultAddressId);
+    setLoggedIn(me.name !== null);
+  }, []);
+  const clearPhoneData = useCallback(() => {
+    setCart({});
+    setWishlist([]);
+    setBookings([]);
+    setRequests([]);
+    markSeen(0);
   }, []);
 
-  const addAddress = useCallback(
-    (input: AddressInput) => {
-      const id = addresses.reduce((max, a) => Math.max(max, a.id), 0) + 1;
-      setAddresses([...addresses, { ...input, id }]);
-      setAddressId(id);
+  const showActivity = useCallback((activity: Activity) => {
+    if (isActivity(activity)) {
+      setBookings(activity.bookings);
+      setRequests(activity.requests);
+    }
+  }, []);
+
+  const sent = useRef(0);
+  /** The newest question whose answer is on screen, for the profile and for the bookings. */
+  const shown = useRef({ me: 0, activity: 0 });
+  /** Asks the server and shows what it answers with. */
+  const ask = useCallback(
+    async <T,>(part: 'me' | 'activity', call: (login: string) => Promise<T>, show: (answer: T) => void) => {
+      const login = loginRef.current;
+      if (!login) {
+        throw new LoginEnded(401, 'Please log in again');
+      }
+      const number = ++sent.current;
+      try {
+        const answer = await call(login);
+        // A slow, older answer must not replace a newer one.
+        if (loginRef.current === login && number > shown.current[part]) {
+          shown.current[part] = number;
+          show(answer);
+        }
+        return answer;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) {
+          throw error;
+        }
+        if (loginRef.current === login) {
+          // The cart stays for when the same person logs in again.
+          keepToken(null);
+          setLoggedIn(false);
+          onLoginEnded();
+        }
+        throw new LoginEnded(401, error.message);
+      }
     },
-    [addresses],
+    [onLoginEnded, keepToken],
   );
-  const removeAddress = useCallback((id: number) => {
-    setAddresses(current => current.filter(a => a.id !== id));
-  }, []);
+  const change = useCallback(
+    async (call: (login: string) => Promise<Me>) => {
+      await ask('me', call, showMe);
+    },
+    [ask, showMe],
+  );
+  const act = useCallback(
+    <T extends Activity>(call: (login: string) => Promise<T>) => ask('activity', call, showActivity),
+    [ask, showActivity],
+  );
+  const refresh = useCallback(async () => {
+    if (loginRef.current) {
+      // The next look at the page asks again.
+      await act(api.activity).catch(() => {});
+    }
+  }, [act]);
+
+  useEffect(() => {
+    if (saved.token && saved.loggedIn) {
+      // Without internet the saved copy stays on screen.
+      change(api.me).catch(() => {});
+      refresh();
+    }
+  }, [saved, change, refresh]);
+  useEffect(() => {
+    const listener = Phone.addEventListener('change', state => {
+      if (state === 'active') {
+        refresh();
+      }
+    });
+    return () => listener.remove();
+  }, [refresh]);
+
+  const logIn = useCallback(
+    async (number: string, code: string) => {
+      const answer = await api.verifyOtp(number, code);
+      if (answer.me.mobile !== mobile) {
+        clearPhoneData();
+      }
+      keepToken(answer.token);
+      showMe(answer.me);
+      refresh();
+      return answer.me.name === null;
+    },
+    [mobile, clearPhoneData, showMe, keepToken, refresh],
+  );
+  const saveProfile = useCallback(
+    (nextName: string, nextKind: AccountKind) =>
+      change(login => api.saveProfile(login, nextName, nextKind)),
+    [change],
+  );
+  const addAddress = useCallback(
+    (input: AddressInput) => change(login => api.addAddress(login, input)),
+    [change],
+  );
+  const selectAddress = useCallback(
+    (id: string) => change(login => api.chooseAddress(login, id)),
+    [change],
+  );
+  const removeAddress = useCallback(
+    (id: string) => change(login => api.removeAddress(login, id)),
+    [change],
+  );
 
   const setQuantity = useCallback((id: string, quantity: number) => {
     setCart(current => {
@@ -107,53 +240,70 @@ export function AppStateProvider({ saved, children }: { saved: SavedState; child
     );
   }, []);
 
+  const usedAddress = addresses.find(a => a.id === addressId) ?? addresses[0] ?? null;
+  const usedAddressId = usedAddress?.id;
   const book = useCallback(
-    (draft: BookingDraft) => {
-      const id = newId(bookings);
-      setBookings([createBooking(draft, id), ...bookings]);
-      return id;
+    async (input: BookingInput, key: string, payment?: PaymentInput) => {
+      const more = { key, addressId: usedAddressId, ...payment };
+      return (await act(login => api.book(login, input, more))).id;
     },
-    [bookings],
+    [act, usedAddressId],
   );
-  const updateBooking = useCallback((id: string, change: (b: Booking) => Booking) => {
-    setBookings(current => current.map(b => (b.id === id ? change(b) : b)));
-  }, []);
-
-  const sendRequest = useCallback((topic: Topic, text: string, bookingId?: string) => {
-    setRequests(current => [
-      { id: current.length + 1, topic, text, bookingId, createdAt: Date.now() },
-      ...current,
-    ]);
-  }, []);
+  const cancelBooking = useCallback(
+    async (id: string) => {
+      await act(login => api.cancelBooking(login, id));
+    },
+    [act],
+  );
+  const answerQuote = useCallback(
+    async (id: string, answer: QuoteAnswer) => {
+      await act(login => api.answerQuote(login, id, answer));
+    },
+    [act],
+  );
+  const review = useCallback(
+    async (id: string, rating: number, text: string) => {
+      await act(login => api.review(login, id, rating, text));
+    },
+    [act],
+  );
+  const sendRequest = useCallback(
+    async (topic: Topic, text: string, bookingId?: string) => {
+      await act(login => api.sendRequest(login, topic, text, bookingId));
+    },
+    [act],
+  );
 
   const logOut = useCallback(() => {
+    if (loginRef.current) {
+      // The phone logs out at once, even without internet.
+      api.logOut(loginRef.current).catch(() => {});
+    }
+    keepToken(null);
     setLoggedIn(false);
     setName(emptyState.name);
     setKind(emptyState.kind);
     setMobile('');
     setAddresses([]);
     setAddressId(null);
-    setCart({});
-    setWishlist([]);
-    setBookings([]);
-    setRequests([]);
-    markSeen(0);
-  }, []);
+    clearPhoneData();
+  }, [clearPhoneData, keepToken]);
 
   const value = useMemo(
     () => ({
       name,
       kind,
       mobile,
-      setProfile,
-      setMobile,
+      logIn,
+      saveProfile,
       addresses,
-      address: addresses.find(a => a.id === addressId) ?? addresses[0] ?? null,
+      address: usedAddress,
       addAddress,
-      selectAddress: setAddressId,
+      selectAddress,
       removeAddress,
       cart,
-      cartCount: Object.values(cart).reduce((sum, n) => sum + n, 0),
+      // Items that are no longer sold do not count.
+      cartCount: Object.entries(cart).reduce((sum, [id, n]) => sum + (product(id) ? n : 0), 0),
       setQuantity,
       addToCart,
       clearCart,
@@ -161,7 +311,10 @@ export function AppStateProvider({ saved, children }: { saved: SavedState; child
       toggleWish,
       bookings,
       book,
-      updateBooking,
+      cancelBooking,
+      answerQuote,
+      review,
+      refresh,
       requests,
       sendRequest,
       seen,
@@ -169,9 +322,9 @@ export function AppStateProvider({ saved, children }: { saved: SavedState; child
       logOut,
     }),
     [
-      name, kind, mobile, addresses, addressId, cart, wishlist, bookings, requests, seen,
-      setProfile, addAddress, removeAddress, setQuantity, addToCart, clearCart, toggleWish,
-      book, updateBooking, sendRequest, logOut,
+      name, kind, mobile, addresses, usedAddress, cart, wishlist, bookings, requests, seen,
+      logIn, saveProfile, addAddress, selectAddress, removeAddress, setQuantity, addToCart, clearCart, toggleWish,
+      book, cancelBooking, answerQuote, review, refresh, sendRequest, logOut, product,
     ],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;

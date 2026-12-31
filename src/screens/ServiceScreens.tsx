@@ -4,17 +4,17 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AddressSection, SubmitButton, useBook, usePayment } from '../components/forms';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
-import { Card, Chips, Field, Hero, OptionList, Screen, SectionTitle, Segmented } from '../components/ui';
+import { Card, Chips, Field, GonePage, Hero, OptionList, Screen, SectionTitle, Segmented } from '../components/ui';
 import type { Option } from '../components/ui';
-import { services } from '../data/services';
 import type { RootStackParamList } from '../navigation/types';
-import { coupons, nextDays, rupees, timeSlots } from '../pricing';
+import { nextDays, rupees, timeSlots } from '../pricing';
+import { Service, useCatalog } from '../state/Catalog';
 import { colors, fonts, shadow } from '../theme';
 
 type Props<K extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, K>;
-const find = (id: string) => services.find(x => x.id === id) ?? services[0];
 
 export function ServicesScreen({ navigation }: Props<'Services'>) {
+  const { services, serviceGroups } = useCatalog();
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('All');
   const width = (useWindowDimensions().width - 43) / 2;
@@ -29,7 +29,7 @@ export function ServicesScreen({ navigation }: Props<'Services'>) {
       search={{ value: query, onChange: setQuery, placeholder: 'Search services' }}
     >
       <Segmented
-        options={['All', 'Farming', 'Garden care', 'Projects']}
+        options={['All', ...serviceGroups]}
         value={group}
         onChange={setGroup}
       />
@@ -62,7 +62,11 @@ const steps = [
 ];
 
 export function ServiceScreen({ navigation, route }: Props<'Service'>) {
-  const item = find(route.params.id);
+  const { service, services } = useCatalog();
+  const item = service(route.params.id);
+  if (!item) {
+    return <GonePage title="Service" />;
+  }
   const others = services.filter(x => x.id !== item.id).slice(0, 3);
   return (
     <Screen
@@ -131,42 +135,51 @@ export function ServiceScreen({ navigation, route }: Props<'Service'>) {
   );
 }
 
-const vendors: Option[] = [
-  { id: 'any', title: 'Any available vendor', text: 'The first free vendor will accept', icon: 'accountSearch', tone: 'green' },
-  { id: 'green', title: 'Green Hands Garden Care', text: '4.8 rating, 312 jobs, 1.4 km, online', icon: 'hardHat', tone: 'blue' },
-  { id: 'harit', title: 'Harit Bagwani Services', text: '4.6 rating, 188 jobs, 2.9 km, online', icon: 'hardHat', tone: 'blue' },
-  { id: 'kisan', title: 'Kisan Mitra Team', text: '4.5 rating, 141 jobs, 4.2 km, offline', icon: 'hardHat', tone: 'blue' },
-];
+const anyVendor: Option = {
+  id: 'any', title: 'Any available vendor', text: 'The first free vendor will accept',
+  icon: 'accountSearch', tone: 'green',
+};
 
 export function BookServiceScreen({ route }: Props<'BookService'>) {
-  const item = find(route.params.id);
+  const item = useCatalog().service(route.params.id);
+  return item ? <BookServiceForm item={item} /> : <GonePage title="Book service" />;
+}
+
+function BookServiceForm({ item }: { item: Service }) {
   const [days] = useState(() => nextDays(7));
   const [when, setWhen] = useState('Schedule');
   const [day, setDay] = useState(days[0]);
   const [slot, setSlot] = useState(timeSlots[0]);
   const [vendor, setVendor] = useState('any');
   const [note, setNote] = useState('');
-  const book = useBook();
+  const { vendors, couponsFor } = useCatalog();
+  const { busy, book } = useBook();
   const pay = usePayment({
-    coupons: coupons.garden,
+    coupons: couponsFor('service'),
     lines: [{ label: `${item.name} (${item.unit})`, amount: item.price }],
   });
+  const options: Option[] = [
+    anyVendor,
+    ...vendors
+      .filter(x => x.kinds.includes('service'))
+      .map(x => ({ id: x.id, title: x.name, text: x.city, icon: 'hardHat', tone: 'blue' } as const)),
+  ];
+  const chosen = options.find(o => o.id === vendor) ?? anyVendor;
   const confirm = () =>
-    book({
-      kind: 'service',
-      title: item.name,
-      itemId: item.id,
-      when: when === 'Schedule' ? `${day}, ${slot}` : 'As soon as possible',
-      vendor: vendor === 'any' ? undefined : vendors.find(v => v.id === vendor)?.title,
-      payment: pay.method,
-      details: note.trim() ? [['Your note', note.trim()]] : [],
-      bill: pay.bill,
-      again: { route: 'BookService', params: { id: item.id } },
-    });
+    book(
+      {
+        kind: 'service',
+        serviceId: item.id,
+        when: when === 'Schedule' ? `${day}, ${slot}` : 'As soon as possible',
+        vendorId: chosen.id === 'any' ? undefined : chosen.id,
+        note: note.trim(),
+      },
+      pay.payment,
+    );
   return (
     <Screen
       title="Book service"
-      footer={<SubmitButton label="Confirm booking" total={pay.total} onPress={confirm} />}
+      footer={<SubmitButton label="Confirm booking" total={pay.total} busy={busy} onPress={confirm} />}
     >
       <Hero
         photo={item.photo}
@@ -185,8 +198,8 @@ export function BookServiceScreen({ route }: Props<'BookService'>) {
         </>
       )}
       <AddressSection title="Service address" />
-      <SectionTitle icon="hardHat" tone="blue" title="Vendors near you" />
-      <OptionList options={vendors} value={vendor} onChange={setVendor} />
+      <SectionTitle icon="hardHat" tone="blue" title="Choose a vendor" />
+      <OptionList options={options} value={chosen.id} onChange={setVendor} />
       <View style={s.gap}>
         <Field
           label="Note for vendor (optional)"

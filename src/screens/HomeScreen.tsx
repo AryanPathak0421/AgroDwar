@@ -12,16 +12,15 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import HomeBanner from '../components/HomeBanner';
+import HomeBanners from '../components/HomeBanner';
 import Icon from '../components/Icon';
 import Logo from '../components/Logo';
 import ProductCard from '../components/ProductCard';
 import QuickIcon, { QuickIconName } from '../components/QuickIcons';
 import { CartButton } from '../components/ui';
 import { isActive, statusText } from '../data/bookings';
-import { products } from '../data/products';
-import { services } from '../data/services';
 import { useApp } from '../state/AppState';
+import { useCatalog } from '../state/Catalog';
 import { colors, fonts, shadow } from '../theme';
 
 const quick: { label: string; icon: QuickIconName; route: string; params?: object }[] = [
@@ -36,9 +35,6 @@ const farm = [
   { title: 'Drone Spraying', text: 'Priced by the acre', photo: require('../assets/photos/drone.jpg'), route: 'Drone' },
   { title: 'Business Projects', text: 'Hotels, offices, societies', photo: require('../assets/photos/s11.jpg'), route: 'Business' },
 ];
-
-const homeServices = ['rooftop', 'terrace', 'vertical', 'plantation'];
-const bestSellers = ['snake', 'areca', 'spider', 'money'];
 
 function Heading({ title, onSeeAll }: { title: string; onSeeAll?: () => void }) {
   return (
@@ -64,8 +60,11 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { name, address, bookings, seen } = useApp();
+  const { services, products, homeServices, bestSellers, banners, notices } = useCatalog();
   const current = bookings.find(isActive);
-  const news = bookings.reduce((t, b) => t + b.history.length, 0) - seen;
+  const updates = bookings.reduce((t, b) => t + b.history.length, 0) + notices.length;
+  const news = Math.max(0, updates - seen);
+  const openLink = (link: string) => (link === 'Shop' ? openShop() : navigation.navigate(link));
   const [query, setQuery] = useState('');
   const openShop = () => navigation.navigate('Tabs', { screen: 'Shop' });
 
@@ -160,7 +159,7 @@ export default function HomeScreen() {
         </ScrollView>
       ) : (
         <ScrollView contentContainerStyle={s.content}>
-          <HomeBanner onPress={() => navigation.navigate('Services')} />
+          <HomeBanners banners={banners.filter(b => b.place === 'top')} onOpen={openLink} />
 
           <View style={s.quick}>
             {quick.map((item, i) => (
@@ -195,14 +194,13 @@ export default function HomeScreen() {
 
           <Heading title="Explore Our Services" onSeeAll={() => navigation.navigate('Services')} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.hList}>
-            {homeServices.map(id => {
-              const item = services.find(x => x.id === id)!;
+            {homeServices.map(item => {
               return (
                 <Pressable
-                  key={id}
+                  key={item.id}
                   accessibilityRole="button"
                   accessibilityLabel={item.name}
-                  onPress={() => navigation.navigate('Service', { id })}
+                  onPress={() => navigation.navigate('Service', { id: item.id })}
                   style={s.service}
                 >
                   <Image source={item.photo} style={s.servicePhoto} />
@@ -214,25 +212,28 @@ export default function HomeScreen() {
             })}
           </ScrollView>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="View AMC Plans"
-            onPress={() => navigation.navigate('Amc')}
-            style={s.amc}
-          >
-            <Image source={require('../assets/photos/amc.jpg')} style={s.amcPhoto} />
-            <Text style={s.amcTitle}>Annual Care, Greater Savings</Text>
-            <Text style={s.amcText}>Get 15% OFF on Yearly AMC Plans</Text>
-            <View style={s.amcButton}>
-              <Text style={s.amcButtonText}>View AMC Plans</Text>
-              <Icon name="arrowRight" size={14} color={colors.white} style={s.arrow} />
-            </View>
-          </Pressable>
+          {banners.filter(b => b.place === 'amc').map(b => (
+            <Pressable
+              key={b.id}
+              accessibilityRole="button"
+              accessibilityLabel={b.button}
+              onPress={() => openLink(b.link)}
+              style={s.amc}
+            >
+              <Image source={b.photo ?? require('../assets/photos/amc.jpg')} style={s.amcPhoto} />
+              <Text style={s.amcTitle}>{b.name}</Text>
+              <Text style={s.amcText}>{b.text}</Text>
+              <View style={s.amcButton}>
+                <Text style={s.amcButtonText}>{b.button}</Text>
+                <Icon name="arrowRight" size={14} color={colors.white} style={s.arrow} />
+              </View>
+            </Pressable>
+          ))}
 
           <Heading title="Best Selling Plants" onSeeAll={openShop} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.hList}>
-            {bestSellers.map(id => (
-              <ProductCard key={id} compact width={99} product={products.find(p => p.id === id)!} />
+            {bestSellers.map(p => (
+              <ProductCard key={p.id} compact width={99} product={p} />
             ))}
           </ScrollView>
 

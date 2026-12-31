@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { bookingPhotos } from '../data/bookingPhotos';
 import { Booking, KIND_LABEL } from '../data/bookings';
+import { useCatalog } from '../state/Catalog';
 import { colors, fonts } from '../theme';
 import Icon from './Icon';
 import { Card, Hero } from './ui';
@@ -16,6 +16,7 @@ export function BookingSummary({
   status?: string;
   onPress?: () => void;
 }) {
+  const { bookingPhotos } = useCatalog();
   return (
     <Hero
       {...bookingPhotos(b)}

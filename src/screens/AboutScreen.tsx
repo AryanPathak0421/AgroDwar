@@ -7,25 +7,28 @@ import { Field, OptionList } from '../components/ui';
 import type { RootStackParamList } from '../navigation/types';
 import { AccountKind, useApp } from '../state/AppState';
 import { colors, fonts } from '../theme';
+import { useAction } from '../useAction';
 import { kindOptions } from './AccountScreens';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'About'>;
 
 export default function AboutScreen({ navigation }: Props) {
-  const { setProfile } = useApp();
+  const { saveProfile } = useApp();
+  const { busy, run } = useAction();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<string>('Individual');
-  const start = () => {
-    setProfile(name.trim(), kind as AccountKind);
-    navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
-  };
+  const start = () =>
+    run(async () => {
+      await saveProfile(name.trim(), kind as AccountKind);
+      navigation.reset({ index: 0, routes: [{ name: 'Tabs' }] });
+    });
   return (
     <AuthLayout heading="Tell us about you">
       <Field label="Your name" placeholder="Full name" value={name} onChangeText={setName} />
       <View style={s.options}>
         <OptionList options={kindOptions} value={kind} onChange={setKind} />
       </View>
-      <PrimaryButton label="Start" disabled={!name.trim()} onPress={start} />
+      <PrimaryButton label="Start" busy={busy} disabled={!name.trim()} onPress={start} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Change number"

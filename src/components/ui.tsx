@@ -2,6 +2,7 @@ import React, { ReactNode } from 'react';
 import {
   Image,
   ImageSourcePropType,
+  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StatusBar,
@@ -63,7 +64,8 @@ export function Screen({
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   return (
-    <View style={s.root}>
+    // Android 15 and later draws the keyboard over the page.
+    <KeyboardAvoidingView style={s.root} behavior="padding">
       <StatusBar barStyle="light-content" />
       <View style={[s.header, { paddingTop: insets.top + 13 }]}>
         <View style={s.headerBg}>
@@ -124,7 +126,7 @@ export function Screen({
           {footer}
         </View>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -498,6 +500,23 @@ const tagColors = {
   gold: { bg: colors.note, fg: colors.noteText },
   red: { bg: colors.dangerTile, fg: colors.danger },
 };
+
+/** For a page whose item is no longer sold. */
+export function GonePage({ title }: { title: string }) {
+  const navigation = useNavigation();
+  return (
+    <Screen title={title}>
+      <EmptyState
+        icon="package"
+        tone="green"
+        title="Not available any more"
+        text="Please go back and choose another one."
+        action="Go back"
+        onAction={() => navigation.goBack()}
+      />
+    </Screen>
+  );
+}
 
 export function EmptyState({
   icon,

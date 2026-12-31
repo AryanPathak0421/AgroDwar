@@ -1,0 +1,17 @@
+import { Controller, Get } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { Public } from './auth/auth.guard.js';
+import { PrismaService } from './prisma.service.js';
+
+@ApiTags('Health')
+@Controller('health')
+export class HealthController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @Public()
+  @Get()
+  async check() {
+    await this.prisma.$queryRaw`SELECT 1`;
+    return { ok: true };
+  }
+}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { colors, fonts } from '../theme';
 import Icon, { IconName } from './Icon';
@@ -9,6 +9,8 @@ type Props = {
   onPress: () => void;
   icon?: IconName;
   disabled?: boolean;
+  /** Waiting for the server: shows a spinner and cannot be pressed. */
+  busy?: boolean;
   variant?: 'solid' | 'outline' | 'danger';
   style?: StyleProp<ViewStyle>;
 };
@@ -18,6 +20,7 @@ export default function PrimaryButton({
   onPress,
   icon,
   disabled,
+  busy,
   variant = 'solid',
   style,
 }: Props) {
@@ -27,7 +30,9 @@ export default function PrimaryButton({
       : variant === 'danger'
       ? colors.danger
       : colors.brand;
-  const content = (
+  const content = busy ? (
+    <ActivityIndicator color={tint} />
+  ) : (
     <>
       {icon && <Icon name={icon} size={20} color={tint} style={styles.icon} />}
       <Text style={[styles.label, { color: tint }, disabled && styles.faded]}>
@@ -39,8 +44,8 @@ export default function PrimaryButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled}
+      accessibilityState={{ disabled: !!disabled || !!busy, busy: !!busy }}
+      disabled={disabled || busy}
       onPress={onPress}
       style={({ pressed }) => [style, pressed && styles.pressed]}
     >

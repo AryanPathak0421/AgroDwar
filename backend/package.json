@@ -1,0 +1,43 @@
+{
+  "name": "agrodwar-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "db": "node scripts/db.mjs",
+    "generate": "prisma generate",
+    "migrate": "prisma migrate deploy",
+    "build": "prisma generate && tsc",
+    "dev": "npm run migrate && npm run build && npm run seed && node scripts/dev.mjs",
+    "seed": "node dist/seed.js",
+    "admin:create": "node dist/create-admin.js",
+    "admin:build": "npm --prefix ../admin run build",
+    "studio": "prisma studio",
+    "start": "node dist/main.js",
+    "test": "node scripts/test.mjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.8.0",
+    "@nestjs/core": "^12.8.0",
+    "@nestjs/platform-express": "^12.8.0",
+    "@nestjs/swagger": "^12.2.0",
+    "@nestjs/throttler": "^6.8.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "helmet": "^9.0.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "embedded-postgres": "^18.7.0-beta.19",
+    "prisma": "^7.10.1",
+    "typescript": "^6.0.3"
+  }
+}

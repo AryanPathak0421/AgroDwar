@@ -6,15 +6,14 @@ import { AddressSection, PriceDetails, SubmitButton, useBook, usePayment } from 
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
 import ProductCard, { ProductPhoto } from '../components/ProductCard';
-import { Card, CheckRow, Chips, EmptyState, Hero, Screen, SectionTitle, Stepper } from '../components/ui';
-import { Product, productGroups, products, suggestions } from '../data/products';
+import { Card, CheckRow, Chips, EmptyState, GonePage, Hero, Screen, SectionTitle, Stepper } from '../components/ui';
 import type { RootStackParamList } from '../navigation/types';
-import { coupons, deliveryFor, FREE_DELIVERY_FROM, percentOff, rupees } from '../pricing';
+import { deliveryFor, percentOff, rupees } from '../pricing';
 import { useApp } from '../state/AppState';
+import { Product, useCatalog } from '../state/Catalog';
 import { colors, fonts } from '../theme';
 
 type Props<K extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, K>;
-const byId = (id: string) => products.find(p => p.id === id);
 
 function Grid({ items }: { items: Product[] }) {
   const width = (useWindowDimensions().width - 43) / 2;
@@ -36,6 +35,7 @@ const ranges: Record<string, (n: number) => boolean> = {
 };
 
 export function ShopScreen() {
+  const { products, productGroups } = useCatalog();
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('All');
   const [open, setOpen] = useState(false);
@@ -113,9 +113,14 @@ export function ShopScreen() {
 
 export function ProductScreen({ navigation, route }: Props<'Product'>) {
   const { addToCart, wishlist, toggleWish } = useApp();
-  const product = byId(route.params.id) ?? products[0];
+  const catalog = useCatalog();
+  const { settings } = catalog;
+  const product = catalog.product(route.params.id);
+  if (!product) {
+    return <GonePage title="Shop" />;
+  }
   const saved = wishlist.includes(product.id);
-  const similar = suggestions(product.group, id => id === product.id).slice(0, 4);
+  const similar = catalog.suggestions(product.group, id => id === product.id).slice(0, 4);
   return (
     <Screen
       title={product.name}
@@ -175,7 +180,7 @@ export function ProductScreen({ navigation, route }: Props<'Product'>) {
       <Card style={s.delivery}>
         <Icon name="truck" size={22} color={colors.accent} />
         <Text style={s.deliveryText}>
-          Free delivery on orders of {rupees(FREE_DELIVERY_FROM)} or more
+          Free delivery on orders of {rupees(settings.freeFrom)} or more
         </Text>
       </Card>
       {similar.length > 0 && (
@@ -190,6 +195,7 @@ export function ProductScreen({ navigation, route }: Props<'Product'>) {
 
 function useCartLines(buyNow?: string) {
   const { cart } = useApp();
+  const { product: byId, settings } = useCatalog();
   const source = buyNow ? { [buyNow]: 1 } : cart;
   const lines = Object.entries(source).flatMap(([id, quantity]) => {
     const product = byId(id);
@@ -200,11 +206,12 @@ function useCartLines(buyNow?: string) {
     (t, l) => t + (l.product.mrp - l.product.price) * l.quantity,
     0,
   );
-  return { lines, items, saving, delivery: deliveryFor(items) };
+  return { lines, items, saving, delivery: deliveryFor(items, settings) };
 }
 
 export function CartScreen({ navigation }: Props<'Cart'>) {
   const { address, cart, cartCount, setQuantity } = useApp();
+  const { suggestions, settings } = useCatalog();
   const { lines, items, saving, delivery } = useCartLines();
   const goShop = () => navigation.navigate('Tabs', { screen: 'Shop' });
   if (lines.length === 0) {
@@ -222,7 +229,7 @@ export function CartScreen({ navigation }: Props<'Cart'>) {
     );
   }
   const more = suggestions(lines[0].product.group, id => id in cart).slice(0, 6);
-  const progress = Math.min(1, items / FREE_DELIVERY_FROM);
+  const progress = settings.freeFrom ? Math.min(1, items / settings.freeFrom) : 1;
   return (
     <Screen
       title={`Cart (${cartCount} ${cartCount === 1 ? 'item' : 'items'})`}
@@ -263,7 +270,7 @@ export function CartScreen({ navigation }: Props<'Cart'>) {
           <Icon name="truck" size={22} color={colors.accent} />
           <Text style={s.deliveryText}>
             {delivery
-              ? `Add ${rupees(FREE_DELIVERY_FROM - items)} more for free delivery`
+              ? `Add ${rupees(settings.freeFrom - items)} more for free delivery`
               : 'You get free delivery'}
           </Text>
         </View>
@@ -294,7 +301,9 @@ export function CartScreen({ navigation }: Props<'Cart'>) {
                 <Icon name="trash" size={20} color={colors.muted} />
               </Pressable>
             </View>
-              <Text style={s.small}>{product.note}</Text>
+              <Text style={[s.small, product.soldOut && s.soldOut]}>
+                {product.soldOut ? 'Out of stock' : product.note}
+              </Text>
             </View>
             <View style={s.itemBottom}>
               <View>
@@ -346,35 +355,24 @@ export function CheckoutScreen({ route }: Props<'Checkout'>) {
   const count = lines.reduce((t, l) => t + l.quantity, 0);
   const first = lines[0]?.product;
   const title = lines.length > 1 ? `${first?.name} and ${lines.length - 1} more` : first?.name;
+  const gone = lines.find(l => l.product.soldOut);
   const { clearCart } = useApp();
-  const book = useBook();
+  const { couponsFor } = useCatalog();
+  const { busy, book } = useBook();
   const pay = usePayment({
-    coupons: coupons.shop,
+    coupons: couponsFor('order'),
     couponBase: items,
     lines: [
       { label: 'Items', amount: items },
       { label: 'Delivery', amount: delivery },
     ],
   });
-  const place = () => {
-    book({
-      kind: 'order',
-      title,
-      itemId: first.id,
-      when: 'Delivery in 2 to 4 days',
-      payment: pay.method,
-      details: lines.map(({ product, quantity }) => [
-        `${product.name} x ${quantity}`,
-        rupees(product.price * quantity),
-      ]),
-      bill: pay.bill,
-      items: Object.fromEntries(lines.map(l => [l.product.id, l.quantity])),
-      again: { route: 'Cart' },
-    });
-    if (!route.params?.buyNow) {
-      clearCart();
-    }
-  };
+  const place = () =>
+    book(
+      { kind: 'order', items: Object.fromEntries(lines.map(l => [l.product.id, l.quantity])) },
+      pay.payment,
+      route.params?.buyNow ? undefined : clearCart,
+    );
   return (
     <Screen
       title="Checkout"
@@ -382,7 +380,10 @@ export function CheckoutScreen({ route }: Props<'Checkout'>) {
         <SubmitButton
           label="Place order"
           total={pay.total}
-          missing={!first && 'Your cart is empty'}
+          busy={busy}
+          missing={
+            (!first && 'Your cart is empty') || (gone && `${gone.product.name} is out of stock`)
+          }
           onPress={place}
         />
       }
@@ -420,6 +421,7 @@ export function CheckoutScreen({ route }: Props<'Checkout'>) {
 export function WishlistScreen() {
   const navigation = useNavigation<any>();
   const { wishlist } = useApp();
+  const { products } = useCatalog();
   const items = products.filter(p => wishlist.includes(p.id));
   return (
     <Screen title="Wishlist" cart>
@@ -440,6 +442,7 @@ export function WishlistScreen() {
 }
 
 const s = StyleSheet.create({
+  soldOut: { color: colors.danger },
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 11 },

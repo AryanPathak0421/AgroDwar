@@ -1,0 +1,628 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, rmSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import { createApp } from '../dist/app.js';
+import { hashPassword } from '../dist/admin/password.js';
+import { PrismaService } from '../dist/prisma.service.js';
+
+let app, db, base;
+before(async () => {
+  app = await createApp(['error']);
+  await app.listen(0, '127.0.0.1');
+  base = `${await app.getUrl()}/v1`;
+  db = app.get(PrismaService);
+});
+after(() => app.close());
+
+async function call(method, path, body, token) {
+  const response = await fetch(base + path, {
+    method,
+    headers: {
+      ...(body && { 'content-type': 'application/json' }),
+      ...(token && { authorization: `Bearer ${token}` }),
+    },
+    body: body && JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+const sendOtp = mobile => call('POST', '/auth/otp', { mobile });
+const verify = (mobile, code = '1234') => call('POST', '/auth/verify', { mobile, code });
+/** Makes the codes of a number look older than they are. */
+const age = (mobile, seconds) =>
+  db.$executeRaw`UPDATE "OtpCode" SET "createdAt" = "createdAt" - make_interval(secs => ${seconds}::float8),
+    "expiresAt" = "expiresAt" - make_interval(secs => ${seconds}::float8) WHERE mobile = ${mobile}`;
+async function logIn(mobile) {
+  assert.equal((await sendOtp(mobile)).status, 200);
+  const result = await verify(mobile);
+  assert.equal(result.status, 200);
+  return result.body;
+}
+const home = { kind: 'Home', line: ' 12 Test Road ', city: 'Indore', pin: '452001' };
+
+test('health', async () => {
+  assert.deepEqual(await call('GET', '/health'), { status: 200, body: { ok: true } });
+});
+
+test('a new customer logs in, fills the profile and logs in again', async () => {
+  const mobile = '9000000001';
+  const first = await logIn(mobile);
+  assert.equal(first.me.name, null);
+  const saved = await call('PUT', '/me/profile', { name: ' Asha ', kind: 'Business' }, first.token);
+  assert.equal(saved.body.name, 'Asha');
+  await age(mobile, 31);
+  const second = await logIn(mobile);
+  assert.equal(second.me.name, 'Asha');
+  const { body } = await call('GET', '/me', undefined, second.token);
+  assert.deepEqual(body, {
+    mobile, name: 'Asha', kind: 'Business', defaultAddressId: null, addresses: [],
+  });
+});
+
+test('logging out ends that login only', async () => {
+  const mobile = '9000000002';
+  const phone = await logIn(mobile);
+  await age(mobile, 31);
+  const tablet = await logIn(mobile);
+  assert.equal((await call('POST', '/auth/logout', undefined, phone.token)).status, 204);
+  assert.equal((await call('GET', '/me', undefined, phone.token)).status, 401);
+  assert.equal((await call('GET', '/me', undefined, tablet.token)).status, 200);
+});
+
+test('no login, a made up token and an old login are refused', async () => {
+  assert.equal((await call('GET', '/me')).status, 401);
+  assert.equal((await call('GET', '/me', undefined, 'made-up')).status, 401);
+  const { token } = await logIn('9000000003');
+  await db.session.updateMany({
+    where: { user: { mobile: '9000000003' } },
+    data: { expiresAt: new Date(Date.now() - 1000) },
+  });
+  assert.equal((await call('GET', '/me', undefined, token)).status, 401);
+});
+
+test('an OTP works once, for five minutes', async () => {
+  const mobile = '9000000004';
+  assert.equal((await verify(mobile)).status, 401);
+  await logIn(mobile);
+  assert.equal((await verify(mobile)).status, 401);
+  await age(mobile, 31);
+  await sendOtp(mobile);
+  await age(mobile, 301);
+  assert.match((await verify(mobile)).body.message, /expired/);
+});
+
+test('the same OTP sent twice at once logs in once', async () => {
+  const mobile = '9000000005';
+  await sendOtp(mobile);
+  const results = await Promise.all([verify(mobile), verify(mobile), verify(mobile)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 401, 401]);
+});
+
+test('five wrong tries block the code, also when sent together', async () => {
+  const mobile = '9000000006';
+  await sendOtp(mobile);
+  const wrong = await Promise.all(Array.from({ length: 8 }, () => verify(mobile, '9999')));
+  assert.equal(wrong.filter(r => /Wrong OTP/.test(r.body.message)).length, 5);
+  assert.equal((await verify(mobile)).status, 401);
+});
+
+test('OTPs are limited: 30 seconds apart, five in an hour', async () => {
+  const mobile = '9000000007';
+  const together = await Promise.all([sendOtp(mobile), sendOtp(mobile), sendOtp(mobile)]);
+  assert.deepEqual(together.map(r => r.status).sort(), [200, 429, 429]);
+  for (let i = 0; i < 4; i++) {
+    await age(mobile, 31);
+    assert.equal((await sendOtp(mobile)).status, 200);
+  }
+  await age(mobile, 31);
+  assert.match((await sendOtp(mobile)).body.message, /after an hour/);
+  await age(mobile, 3600);
+  assert.equal((await sendOtp(mobile)).status, 200);
+});
+
+test('codes and tokens are never stored as they are', async () => {
+  const { token } = await logIn('9000000008');
+  const rows = JSON.stringify([await db.session.findMany(), await db.otpCode.findMany()]);
+  assert.ok(!rows.includes(token));
+  assert.ok(!rows.includes('"1234"'));
+});
+
+test('wrong details get one clear sentence', async () => {
+  const { token } = await logIn('9000000009');
+  const cases = [
+    ['POST', '/auth/otp', { mobile: '12345' }, /10 digit/],
+    ['POST', '/auth/otp', { mobile: { a: 1 } }, /10 digit/],
+    ['POST', '/auth/verify', { mobile: '9000000009', code: '12' }, /4 digit/],
+    ['PUT', '/me/profile', { name: '   ', kind: 'Individual' }, /name/],
+    ['PUT', '/me/profile', { name: 'A', kind: 'Admin' }, /Individual or Business/],
+    ['POST', '/me/addresses', { ...home, pin: '012345' }, /PIN/],
+    ['POST', '/me/addresses', { ...home, lat: 200 }, /location/],
+  ];
+  for (const [method, path, body, message] of cases) {
+    const result = await call(method, path, body, token);
+    assert.equal(result.status, 400, path);
+    assert.match(result.body.message, message);
+  }
+});
+
+test('addresses: the newest is in use, another can be chosen, and removed', async () => {
+  const { token } = await logIn('9000000010');
+  const one = (await call('POST', '/me/addresses', home, token)).body;
+  assert.equal(one.addresses[0].line, '12 Test Road');
+  const two = (await call('POST', '/me/addresses', { ...home, kind: 'Farm', lat: 22.7, lng: 75.8 }, token)).body;
+  const [first, second] = two.addresses.map(a => a.id);
+  assert.equal(two.defaultAddressId, second);
+  const chosen = await call('PUT', `/me/addresses/${first}/default`, undefined, token);
+  assert.equal(chosen.body.defaultAddressId, first);
+  const left = await call('DELETE', `/me/addresses/${first}`, undefined, token);
+  assert.equal(left.body.defaultAddressId, second);
+  const none = await call('DELETE', `/me/addresses/${second}`, undefined, token);
+  assert.deepEqual([none.body.defaultAddressId, none.body.addresses], [null, []]);
+  assert.equal((await call('DELETE', '/me/addresses/abc', undefined, token)).status, 400);
+});
+
+test("one customer cannot touch another's address", async () => {
+  const owner = await logIn('9000000011');
+  const other = await logIn('9000000012');
+  const { addresses: [{ id }] } = (await call('POST', '/me/addresses', home, owner.token)).body;
+  assert.equal((await call('PUT', `/me/addresses/${id}/default`, undefined, other.token)).status, 404);
+  assert.equal((await call('DELETE', `/me/addresses/${id}`, undefined, other.token)).status, 404);
+  assert.equal((await call('GET', '/me', undefined, owner.token)).body.addresses.length, 1);
+});
+
+test('at most 20 addresses, also when sent together', async () => {
+  const { token } = await logIn('9000000013');
+  const all = await Promise.all(Array.from({ length: 23 }, () => call('POST', '/me/addresses', home, token)));
+  assert.equal(all.filter(r => r.status === 201).length, 20);
+});
+
+test('the catalog is open to all and starts the same as in the app', async () => {
+  const { status, body } = await call('GET', '/catalog');
+  assert.equal(status, 200);
+  assert.deepEqual(body, JSON.parse(readFileSync('prisma/catalog.json', 'utf8')));
+});
+
+test('catalog changes show up, and seeding again keeps them', async () => {
+  await db.product.update({ where: { id: 'snake' }, data: { price: 399, soldOut: true } });
+  await db.service.update({ where: { id: 'lawn' }, data: { active: false } });
+  await db.machine.update({ where: { id: 'pump' }, data: { position: 1 } });
+  execFileSync(process.execPath, ['dist/seed.js']);
+  const { body } = await call('GET', '/catalog');
+  const snake = body.products.find(p => p.id === 'snake');
+  assert.deepEqual([snake.price, snake.soldOut], [399, true]);
+  assert.ok(!body.services.some(s => s.id === 'lawn'));
+  assert.equal(body.machines[0].id, 'pump');
+  await db.product.update({ where: { id: 'snake' }, data: { price: 449, soldOut: false } });
+});
+
+test('the database refuses impossible prices', async () => {
+  const change = (table, id, data) => db[table].update({ where: { id }, data });
+  await assert.rejects(change('product', 'areca', { price: 0 }));
+  await assert.rejects(change('product', 'areca', { price: 5000 }));
+  await assert.rejects(change('service', 'rooftop', { price: -1 }));
+  await assert.rejects(change('machine', 'tractor', { deposit: -1 }));
+});
+
+/* ---------- Admin ---------- */
+
+const PASSWORD = 'only for these tests';
+const newAdmin = async email =>
+  db.admin.create({ data: { email, passwordHash: await hashPassword(PASSWORD) } });
+/** Like a browser: keeps the cookie. */
+async function admin(method, path, body, cookie, headers = {}) {
+  const raw = Buffer.isBuffer(body);
+  const response = await fetch(`${base}/admin${path}`, {
+    method,
+    headers: {
+      ...(body && { 'content-type': raw ? 'image/png' : 'application/json' }),
+      ...(cookie && { cookie }),
+      ...headers,
+    },
+    body: raw ? body : body && JSON.stringify(body),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text ? JSON.parse(text) : null,
+    setCookie: response.headers.get('set-cookie'),
+  };
+}
+async function adminLogin(email) {
+  const result = await admin('POST', '/login', { email, password: PASSWORD });
+  assert.equal(result.status, 200);
+  return result.setCookie.split(';')[0];
+}
+const fern = {
+  name: 'Boston Fern', note: 'Hanging', group: 'Plants', price: 299, mrp: 399, rating: 4.5,
+  about: 'Soft fern.', photo: null, soldOut: false, position: 500, home: null, active: true,
+};
+
+test('admin login: cookie is locked down, wrong details and logout are refused', async () => {
+  await newAdmin('a@example.com');
+  const wrong = await admin('POST', '/login', { email: 'a@example.com', password: 'wrong' });
+  const unknown = await admin('POST', '/login', { email: 'b@example.com', password: 'wrong' });
+  assert.deepEqual([wrong.status, wrong.body.message], [unknown.status, unknown.body.message]);
+  assert.equal(wrong.status, 401);
+  const right = await admin('POST', '/login', { email: ' A@Example.com ', password: PASSWORD });
+  assert.match(right.setCookie, /HttpOnly/);
+  assert.match(right.setCookie, /SameSite=Strict/);
+  const cookie = right.setCookie.split(';')[0];
+  assert.deepEqual((await admin('GET', '/me', null, cookie)).body, { email: 'a@example.com' });
+  assert.equal((await admin('POST', '/logout', null, cookie)).status, 204);
+  assert.equal((await admin('GET', '/me', null, cookie)).status, 401);
+});
+
+test('ten wrong passwords lock an admin for a while', async () => {
+  await newAdmin('lock@example.com');
+  for (let i = 0; i < 10; i++) {
+    await admin('POST', '/login', { email: 'lock@example.com', password: 'wrong' });
+  }
+  const login = () => admin('POST', '/login', { email: 'lock@example.com', password: PASSWORD });
+  assert.equal((await login()).status, 429);
+  await db.admin.update({
+    where: { email: 'lock@example.com' },
+    data: { lockedUntil: new Date(Date.now() - 1000) },
+  });
+  assert.equal((await login()).status, 200);
+});
+
+test('customers, strangers and other websites cannot use the admin calls', async () => {
+  const { token } = await logIn('9000000020');
+  for (const [method, path] of [
+    ['GET', '/dashboard'], ['GET', '/customers'], ['GET', '/lists/products'], ['POST', '/lists/products'],
+    ['PUT', '/lists/products/areca'], ['GET', '/lists/vendors'], ['POST', '/photos'], ['GET', '/bookings?kinds=order'],
+    ['GET', '/bookings/1001'], ['POST', '/bookings/1001/step'], ['POST', '/bookings/1001/vendor'],
+    ['POST', '/bookings/1001/visit'], ['POST', '/bookings/1001/quote'], ['POST', '/bookings/1001/cancel'],
+    ['POST', '/bookings/1001/payment'], ['GET', '/payments'], ['POST', '/payouts'], ['GET', '/reviews'],
+    ['GET', '/report?from=2027-01-01&to=2027-01-02'], ['GET', '/requests'], ['POST', '/requests/1/reply'],
+    ['GET', '/settings'], ['PUT', '/settings'],
+  ]) {
+    const body = method === 'GET' ? null : fern;
+    assert.equal((await admin(method, path, body)).status, 401, path);
+    const customer = await admin(method, path, body, null, { authorization: `Bearer ${token}` });
+    assert.equal(customer.status, 401, path);
+  }
+  await newAdmin('c@example.com');
+  const cookie = await adminLogin('c@example.com');
+  const other = await admin('POST', '/lists/products', fern, cookie, { 'sec-fetch-site': 'cross-site' });
+  assert.equal(other.status, 403);
+});
+
+test('an admin adds and changes items; the app sees it', async () => {
+  await newAdmin('d@example.com');
+  const cookie = await adminLogin('d@example.com');
+  const inApp = async (kind, id) => (await call('GET', '/catalog')).body[kind].find(x => x.id === id);
+
+  const added = await admin('POST', '/lists/products', fern, cookie);
+  assert.equal(added.status, 201);
+  const { id } = added.body;
+  assert.match(id, /^boston-fern-/);
+  assert.equal((await inApp('products', id)).price, 299);
+
+  const cheaper = await admin('PUT', `/lists/products/${id}`, { ...added.body, price: 199, soldOut: true }, cookie);
+  assert.equal(cheaper.status, 200);
+  assert.deepEqual([(await inApp('products', id)).price, (await inApp('products', id)).soldOut], [199, true]);
+  // The first version is old now.
+  const old = await admin('PUT', `/lists/products/${id}`, { ...added.body, price: 1 }, cookie);
+  assert.equal(old.status, 409);
+  await admin('PUT', `/lists/products/${id}`, { ...cheaper.body, active: false }, cookie);
+  assert.equal(await inApp('products', id), undefined);
+
+  // Every row of the starting catalog can be saved as it is.
+  for (const kind of ['services', 'products', 'machines', 'plans', 'sprays', 'coupons', 'banners', 'faqs']) {
+    const { body } = await admin('GET', `/lists/${kind}`, null, cookie);
+    assert.ok(body.length > 0, kind);
+    for (const row of body) {
+      const saved = await admin('PUT', `/lists/${kind}/${row.id}`, row, cookie);
+      assert.equal(saved.status, 200, `${row.id}: ${saved.body.message}`);
+      assert.deepEqual({ ...saved.body, updatedAt: '' }, { ...row, updatedAt: '' });
+    }
+  }
+  assert.equal((await admin('PUT', '/lists/products/none', { ...cheaper.body }, cookie)).status, 404);
+});
+
+test('wrong item details are refused with a clear sentence', async () => {
+  await newAdmin('e@example.com');
+  const cookie = await adminLogin('e@example.com');
+  for (const [change, message] of [
+    [{ price: 0 }, /Price/], [{ price: 10.5 }, /whole rupees/], [{ price: null }, /Price/],
+    [{ price: '100' }, /Price/], [{ mrp: 100 }, /MRP cannot be lower/], [{ name: '  ' }, /Name/],
+    [{ rating: 6 }, /Rating/], [{ home: 0 }, /Home/], [{ photo: 'javascript:alert(1)' }, /photo/],
+    [{ photo: '/photos/../.env' }, /photo/], [{ soldOut: undefined }, /stock/],
+  ]) {
+    const result = await admin('POST', '/lists/products', { ...fern, ...change }, cookie);
+    assert.equal(result.status, 400, JSON.stringify(change));
+    assert.match(result.body.message, message);
+  }
+});
+
+test('photos: real pictures only, and they can be opened', async () => {
+  await newAdmin('f@example.com');
+  const cookie = await adminLogin('f@example.com');
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(20)]);
+  const saved = await admin('POST', '/photos', png, cookie);
+  assert.equal(saved.status, 201);
+  const opened = await fetch(base.replace('/v1', saved.body.photo));
+  assert.equal(opened.headers.get('content-type'), 'image/png');
+  assert.ok(Buffer.from(await opened.arrayBuffer()).equals(png));
+  rmSync(`uploads${saved.body.photo.replace('/photos', '')}`);
+  assert.equal((await admin('POST', '/photos', Buffer.from('<script>'), cookie)).status, 400);
+  assert.equal((await admin('POST', '/photos', Buffer.alloc(4_000_000), cookie)).status, 413);
+});
+
+test('dashboard counts and customer search', async () => {
+  await newAdmin('g@example.com');
+  const cookie = await adminLogin('g@example.com');
+  const before = (await admin('GET', '/dashboard', null, cookie)).body;
+  const { token } = await logIn('9000000031');
+  await logIn('9000000032');
+  await call('PUT', '/me/profile', { name: 'Search Me', kind: 'Business' }, token);
+  await db.product.update({ where: { id: 'areca' }, data: { soldOut: true } });
+  const after = (await admin('GET', '/dashboard', null, cookie)).body;
+  assert.equal(after.customers, before.customers + 2);
+  assert.equal(after.newCustomers, before.newCustomers + 2);
+  assert.ok(after.soldOut.some(x => x.id === 'areca'));
+  await db.product.update({ where: { id: 'areca' }, data: { soldOut: false } });
+
+  const find = async q => (await admin('GET', `/customers?q=${encodeURIComponent(q)}`, null, cookie)).body;
+  const byName = await find('search me');
+  assert.deepEqual([byName.total, byName.rows[0].mobile, byName.rows[0].kind], [1, '9000000031', 'Business']);
+  assert.equal((await find('9000000032')).rows[0].name, null);
+  assert.equal((await find('nobody here')).total, 0);
+  const all = (await admin('GET', '/customers', null, cookie)).body;
+  assert.equal(all.rows[0].mobile, '9000000032');
+  const far = (await admin('GET', '/customers?page=1000', null, cookie)).body;
+  assert.deepEqual([far.total, far.rows], [all.total, []]);
+  assert.equal((await admin('GET', '/customers?page=-1', null, cookie)).status, 400);
+});
+
+/* ---------- Bookings ---------- */
+
+let made = 0;
+/** A customer with a name and an address who can book. */
+async function customer(mobile) {
+  const { token } = await logIn(mobile);
+  await call('PUT', '/me/profile', { name: `Customer ${mobile.slice(-2)}`, kind: 'Individual' }, token);
+  const { body } = await call('POST', '/me/addresses', home, token);
+  const addressId = body.defaultAddressId;
+  return {
+    token,
+    book: (kind, input) =>
+      call('POST', `/bookings/${kind}`, { key: `test-key-${++made}`, addressId, payment: 'UPI', ...input }, token),
+    post: (path, input) => call('POST', path, input ?? {}, token),
+    first: async () => (await call('GET', '/bookings', undefined, token)).body.bookings[0],
+  };
+}
+async function boss(email) {
+  await newAdmin(email);
+  const cookie = await adminLogin(email);
+  return {
+    get: async path => (await admin('GET', path, null, cookie)).body,
+    post: (path, body = {}) => admin('POST', path, body, cookie),
+    put: (path, body) => admin('PUT', path, body, cookie),
+  };
+}
+const num = id => Number(id.slice(2));
+
+test('an order: the server works out the price and refuses a wrong one', async () => {
+  const c = await customer('9000000041');
+  const order = { items: { snake: 1 }, total: 498 };
+  const placed = await c.book('order', { ...order, key: 'same-key-1' });
+  assert.equal(placed.status, 201);
+  const { id, bookings } = placed.body;
+  assert.ok(num(id) >= 1001);
+  const b = bookings[0];
+  assert.deepEqual(
+    [b.title, b.address, b.step, b.paid, b.details],
+    ['Snake Plant', '12 Test Road, Indore - 452001', 0, 0, [['Snake Plant x 1', '₹449']]],
+  );
+  // Sent again after a lost answer: still one booking.
+  const again = await c.book('order', { ...order, key: 'same-key-1' });
+  assert.equal(again.body.id, id);
+  assert.equal(again.body.bookings.length, 1);
+
+  for (const [input, status, message] of [
+    [{ total: 1 }, 409, /changed to ₹498/], [{ items: {} }, 400, /cart/], [{ items: { snake: -1 } }, 400, /cart/],
+    [{ items: { snake: 1.5 } }, 400, /cart/], [{ items: { nothing: 1 } }, 409, /not available/],
+    [{ items: { marigold: 1 } }, 409, /Marigold/], [{ payment: 'Gold' }, 400, /Payment/],
+    [{ addressId: '018f0000-0000-7000-8000-000000000000' }, 404, /address/], [{ coupon: 'NOPE' }, 400, /coupon/i],
+    [{ coupon: 'GARDEN15' }, 400, /coupon/i],
+  ]) {
+    const result = await c.book('order', { ...order, ...input });
+    assert.equal(result.status, status, JSON.stringify([input, result.body]));
+    assert.match(result.body.message, message);
+  }
+  assert.equal((await c.book('spaceship', order)).status, 404);
+});
+
+test('coupons: limits, one time use and the last day', async () => {
+  const c = await customer('9000000042');
+  const input = { items: { snake: 2 }, coupon: 'welcome50', total: 848 };
+  const [one, two] = await Promise.all([c.book('order', input), c.book('order', input)]);
+  assert.deepEqual([one.status, two.status].sort(), [201, 400]);
+  const { id } = await c.first();
+  // A cancelled booking gives the coupon back.
+  assert.equal((await c.post(`/bookings/${id}/cancel`)).status, 200);
+  assert.equal((await c.book('order', input)).status, 201);
+  assert.equal((await c.book('order', { items: { snake: 2 }, coupon: 'GREEN10', total: 808 })).status, 201);
+  await db.coupon.update({ where: { name: 'GREEN10' }, data: { endsOn: '2020-01-01' } });
+  assert.equal((await c.book('order', { items: { snake: 2 }, coupon: 'GREEN10', total: 808 })).status, 400);
+  assert.ok(!(await call('GET', '/catalog')).body.coupons.some(x => x.name === 'GREEN10'));
+  await db.coupon.update({ where: { name: 'GREEN10' }, data: { endsOn: null } });
+});
+
+test('service, plan, rental and drone prices are the same as in the app', async () => {
+  const c = await customer('9000000043');
+  const when = 'Fri, 1 Jan, 8 - 10 am';
+  for (const [kind, input, title] of [
+    ['service', { serviceId: 'rooftop', when, note: 'Gate 2', total: 4699, coupon: 'GARDEN15' }, 'Rooftop Farming'],
+    ['amc', { planId: 'standard', period: 'Yearly', when: 'Starts Fri, 1 Jan', total: 15290 }, 'Standard Care AMC'],
+    ['rental', { machineId: 'tractor', unit: 'Day', count: 1, driver: true, delivery: true, when, total: 10900 }, 'Tractor 45 HP'],
+    ['drone', { sprayId: 'orchard', crop: 'Wheat', unit: 'Hectare', area: 2.5, when, total: 4942 }, 'Drone Orchard Spray'],
+  ]) {
+    const { status, body } = await c.book(kind, input);
+    assert.equal(status, 201, JSON.stringify([kind, body.message]));
+    assert.equal(body.bookings[0].title, title);
+  }
+  const { bookings } = (await call('GET', '/bookings', undefined, c.token)).body;
+  assert.equal(bookings[2].visitsTotal, 48);
+});
+
+test('an admin moves an order to the end; the customer sees it, pays and rates', async () => {
+  const c = await customer('9000000044');
+  const a = await boss('h@example.com');
+  const { id } = (await c.book('order', { items: { snake: 1 }, total: 498 })).body;
+  const path = `/bookings/${num(id)}`;
+  assert.equal((await a.get(`/bookings?kinds=order&state=new&q=${id}`)).rows[0].customer.mobile, '9000000044');
+  assert.equal((await a.get('/bookings?kinds=drone&q=9000000044')).total, 0);
+
+  assert.equal((await a.post(`${path}/step`, { from: 0 })).body.status, 'Packed');
+  // Pressed twice, or by two admins: one step only.
+  assert.equal((await a.post(`${path}/step`, { from: 0 })).status, 409);
+  assert.equal((await c.post(`/bookings/${id}/review`, { rating: 5, review: '' })).status, 409);
+  await a.post(`${path}/step`, { from: 1 });
+  assert.equal((await c.post(`/bookings/${id}/cancel`)).status, 409);
+
+  assert.equal((await a.post(`${path}/payment`, { kind: 'refund', amount: 1, method: 'UPI', note: '' })).status, 400);
+  assert.equal((await a.post(`${path}/payment`, { kind: 'received', amount: 499, method: 'UPI', note: '' })).status, 400);
+  assert.equal((await a.post(`${path}/payment`, { kind: 'received', amount: 498, method: 'Cash', note: '' })).body.received, 498);
+  await a.post(`${path}/step`, { from: 2 });
+  assert.equal((await a.post(`${path}/step`, { from: 3 })).body.next, null);
+  assert.equal((await a.post(`${path}/cancel`, { reason: 'x' })).status, 409);
+
+  const b = await c.first();
+  assert.deepEqual(b.history.map(h => h.text), ['Packed', 'Shipped', 'Payment of ₹498 received', 'Out for delivery', 'Delivered']);
+  assert.equal(b.paid, 498);
+  const rated = await c.post(`/bookings/${id}/review`, { rating: 4, review: ' Good ' });
+  assert.equal(rated.body.bookings[0].review, 'Good');
+  assert.equal((await c.post(`/bookings/${id}/review`, { rating: 1, review: '' })).status, 409);
+  assert.equal((await a.get('/reviews')).rows[0].review, 'Good');
+});
+
+test('a project: quotation, change, new quotation, approval', async () => {
+  const c = await customer('9000000045');
+  const a = await boss('i@example.com');
+  const { id } = (await c.book('b2b', { need: 'Garden project', place: 'Hotel', detail: 'Big lawn', visit: true })).body;
+  const path = `/bookings/${num(id)}`;
+  const quote = amount => ({ bill: [{ label: 'Work', amount }], note: '6 days' });
+  await a.post(`${path}/step`, { from: 0 });
+  assert.equal((await a.post(`${path}/step`, { from: 1 })).status, 409);
+  assert.equal((await a.post(`${path}/quote`, { bill: [], note: 'x' })).status, 400);
+  assert.match((await a.post(`${path}/quote`, { bill: [{ label: 'Work', amount: 0 }], note: 'x' })).body.message, /Amount/);
+  assert.equal((await a.post(`${path}/quote`, quote(9000))).body.status, 'Quotation shared');
+  const answer = input => c.post(`/bookings/${id}/quote`, input);
+  assert.equal((await answer({ answer: 'change', version: 1, message: 'cheaper' })).status, 200);
+  assert.equal((await answer({ answer: 'approve', version: 1, payment: 'UPI' })).status, 409);
+  await a.post(`${path}/quote`, quote(8000));
+  // The old quotation was still on the screen.
+  assert.equal((await answer({ answer: 'approve', version: 1, payment: 'UPI' })).status, 409);
+  const approved = (await answer({ answer: 'approve', version: 2, payment: 'UPI' })).body.bookings[0];
+  assert.deepEqual([approved.step, approved.quote.status, approved.bill[0].amount], [3, 'approved', 8000]);
+  assert.equal((await a.post(`${path}/quote`, quote(1))).status, 409);
+  assert.equal((await a.post(`${path}/step`, { from: 3 })).body.status, 'Project completed');
+});
+
+test('vendors: approval, assignment, commission and payout', async () => {
+  const c = await customer('9000000046');
+  const a = await boss('j@example.com');
+  const vendor = {
+    name: 'Test Vendor', mobile: '9100000001', city: 'Indore', kinds: ['service'], commission: 10,
+    checked: false, note: '', position: 10, active: false,
+  };
+  assert.match((await a.post('/lists/vendors', { ...vendor, active: true })).body.message, /papers/);
+  const added = (await a.post('/lists/vendors', vendor)).body;
+  assert.equal((await a.post('/lists/vendors', vendor)).status, 409);
+  const { id } = (await c.book('amc', { planId: 'basic', period: 'Monthly', when: 'Starts now', total: 799 })).body;
+  const path = `/bookings/${num(id)}`;
+  assert.equal((await a.post(`${path}/vendor`, { vendorId: added.id })).status, 400);
+  await a.put(`/lists/vendors/${added.id}`, { ...added, checked: true, active: true });
+  const open = (await call('GET', '/catalog')).body.vendors.find(v => v.id === added.id);
+  assert.deepEqual(open, { id: added.id, name: 'Test Vendor', city: 'Indore', kinds: ['service'] });
+  assert.equal((await a.post(`${path}/vendor`, { vendorId: added.id })).body.vendorName, 'Test Vendor');
+
+  assert.equal((await a.post(`${path}/visit`, { text: 'Watered' })).status, 409);
+  await a.post(`${path}/step`, { from: 0 });
+  await a.post(`${path}/step`, { from: 1 });
+  await a.post(`${path}/visit`, { text: 'Watered' });
+  await a.post(`${path}/visit`, { text: 'Pruned' });
+  assert.equal((await a.post(`${path}/visit`, { text: 'Third' })).status, 409);
+  assert.equal((await c.first()).visits.length, 2);
+  await a.post(`${path}/step`, { from: 2 });
+
+  const due = async () => (await a.get('/payments')).vendors.find(v => v.id === added.id).due;
+  assert.equal(await due(), 719);
+  const pay = amount => a.post('/payouts', { vendorId: added.id, amount, method: 'UPI', note: '' });
+  assert.equal((await pay(720)).status, 400);
+  const both = await Promise.all([pay(700), pay(700)]);
+  assert.deepEqual(both.map(r => r.status).sort(), [201, 400]);
+  assert.equal(await due(), 19);
+});
+
+test('requests get one reply; other customers see nothing', async () => {
+  const c = await customer('9000000047');
+  const other = await customer('9000000048');
+  const a = await boss('k@example.com');
+  const { id } = (await c.book('order', { items: { snake: 1 }, total: 498 })).body;
+  const asked = (await c.post('/requests', { topic: 'problem', text: ' Leaf is torn ', bookingId: id })).body.requests[0];
+  assert.deepEqual([asked.text, asked.bookingId, asked.reply], ['Leaf is torn', id, undefined]);
+  assert.equal((await a.get('/requests?state=waiting')).rows[0].bookingId, id);
+  assert.equal((await a.post(`/requests/${asked.id}/reply`, { text: 'We send a new one' })).status, 201);
+  assert.equal((await a.post(`/requests/${asked.id}/reply`, { text: 'Again' })).status, 409);
+  const { body } = await call('GET', '/bookings', undefined, c.token);
+  assert.equal(body.requests[0].reply, 'We send a new one');
+
+  assert.equal((await other.post(`/bookings/${id}/cancel`)).status, 404);
+  assert.equal((await other.post('/requests', { topic: 'problem', text: 'x', bookingId: id })).status, 404);
+  assert.equal(await other.first(), undefined);
+  assert.equal((await call('GET', '/bookings')).status, 401);
+});
+
+test('lists, settings and the report', async () => {
+  const c = await customer('9000000049');
+  const a = await boss('l@example.com');
+  assert.equal((await a.get('/lists/admins')).statusCode, 404);
+  assert.equal((await a.get('/lists/constructor')).statusCode, 404);
+  const coupon = {
+    name: 'NEW20', text: '20% off', kinds: ['order'], min: 0, percent: 20, flat: null, max: null,
+    once: false, endsOn: null, position: 1, active: true,
+  };
+  for (const change of [{ flat: 10 }, { percent: null }, { name: 'new 20' }, { kinds: [] }, { kinds: ['b2b'] }, { endsOn: 'soon' }]) {
+    assert.equal((await a.post('/lists/coupons', { ...coupon, ...change })).status, 400, JSON.stringify(change));
+  }
+  assert.equal((await a.post('/lists/coupons', coupon)).status, 201);
+  assert.equal((await a.post('/lists/coupons', coupon)).status, 409);
+  await a.post('/lists/notices', { name: 'Holiday', text: 'Closed on Monday', position: 0, active: true });
+  assert.equal((await call('GET', '/catalog')).body.notices[0].name, 'Holiday');
+
+  const before = await a.get('/settings');
+  assert.equal((await a.put('/settings', { ...before, deliveryFee: 0 })).status, 200);
+  assert.equal((await c.book('order', { items: { snake: 1 }, total: 449 })).status, 201);
+  assert.equal((await a.put('/settings', { ...before, crops: [] })).status, 400);
+  await a.put('/settings', before);
+
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const report = await a.get(`/report?from=${day}&to=${day}`);
+  assert.equal(report.rows.length, await db.booking.count());
+  assert.equal(report.rows.at(-1).mobile, '9000000049');
+  assert.ok(report.top.some(x => x.name === 'Snake Plant'));
+  assert.equal((await a.get(`/report?from=${day}&to=2020-01-01`)).statusCode, 400);
+});
+
+test('the app and the server name the same steps', async () => {
+  const app = readFileSync('../src/data/bookings.ts', 'utf8');
+  const text = /export const STEPS[^=]*= (\{[\s\S]*?\n\});/.exec(app)[1];
+  const { STEPS } = await import('../dist/bookings/rules.js');
+  assert.deepEqual(new Function(`return ${text}`)(), STEPS);
+});
+
+test('the last plan stays in the app', async () => {
+  const a = await boss('m@example.com');
+  const plans = await a.get('/lists/plans');
+  const results = [];
+  for (const plan of plans) {
+    results.push((await a.put(`/lists/plans/${plan.id}`, { ...plan, active: false })).status);
+  }
+  assert.deepEqual(results, [...plans.slice(1).map(() => 200), 400]);
+  await db.plan.updateMany({ data: { active: true } });
+});

@@ -1,9 +1,9 @@
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import type { Product } from '../data/products';
 import { percentOff, rupees } from '../pricing';
 import { useApp } from '../state/AppState';
+import type { Product } from '../state/Catalog';
 import { colors, fonts, shadow } from '../theme';
 import Icon from './Icon';
 
@@ -14,7 +14,7 @@ export function ProductPhoto({ product, iconSize = 56 }: { product: Product; ico
   }
   return (
     <View style={[s.fill, s.iconTile]}>
-      <Icon name={product.icon ?? 'package'} size={iconSize} color={colors.accent} />
+      <Icon name={product.icon} size={iconSize} color={colors.accent} />
     </View>
   );
 }

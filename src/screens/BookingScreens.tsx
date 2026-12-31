@@ -3,11 +3,12 @@ import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AddressSection, SubmitButton, useBook, usePayment } from '../components/forms';
 import Icon from '../components/Icon';
-import { Card, CheckRow, Chips, Field, Hero, OptionList, Screen, SectionTitle, Segmented, Stepper } from '../components/ui';
-import type { Option } from '../components/ui';
-import { Machine, machines } from '../data/machines';
+import { Card, CheckRow, Chips, Field, GonePage, Hero, OptionList, Screen, SectionTitle, Segmented, Stepper } from '../components/ui';
+import type { CatalogData } from '../api';
+import { isIcon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/types';
-import { coupons, nextDays, PriceLine, rupees, timeSlots } from '../pricing';
+import { nextDays, PriceLine, rupees, timeSlots } from '../pricing';
+import { Machine, useCatalog } from '../state/Catalog';
 import { colors, fonts, shadow } from '../theme';
 
 type Props<K extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, K>;
@@ -18,46 +19,31 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /* ---------- AMC ---------- */
 
 type Period = 'Monthly' | 'Quarterly' | 'Yearly';
-type Plan = {
-  name: string;
-  visits: number;
-  price: Record<Period, number>;
-  save: Record<Period, number>;
-  points: string[];
-};
-const plans: Plan[] = [
-  { name: 'Basic Care', visits: 2, price: { Monthly: 799, Quarterly: 2277, Yearly: 8150 }, save: { Monthly: 0, Quarterly: 120, Yearly: 1438 }, points: ['Watering check', 'Pruning and cleaning', 'Visit report'] },
-  { name: 'Standard Care', visits: 4, price: { Monthly: 1499, Quarterly: 4272, Yearly: 15290 }, save: { Monthly: 0, Quarterly: 225, Yearly: 2698 }, points: ['Everything in Basic', 'Fertilizer included', 'Pest control', 'Same gardener'] },
-  { name: 'Premium Care', visits: 8, price: { Monthly: 2799, Quarterly: 7977, Yearly: 28550 }, save: { Monthly: 0, Quarterly: 420, Yearly: 5038 }, points: ['Everything in Standard', 'Plant replacement', 'Seasonal flowers', 'Priority support'] },
-];
+type Plan = CatalogData['plans'][number];
+const months: Record<Period, number> = { Monthly: 1, Quarterly: 3, Yearly: 12 };
+const priceOf = (p: Plan, period: Period) =>
+  ({ Monthly: p.monthly, Quarterly: p.quarterly, Yearly: p.yearly })[period];
+/** Compared with paying every month. */
+const savingOf = (p: Plan, period: Period) => p.monthly * months[period] - priceOf(p, period);
 
 export function AmcScreen() {
   const [days] = useState(() => nextDays(7));
   const [period, setPeriod] = useState<Period>('Yearly');
-  const [name, setName] = useState('Standard Care');
+  const { plans, couponsFor } = useCatalog();
+  const [chosen, setChosen] = useState(plans[1]?.id);
   const [day, setDay] = useState(days[0]);
-  const plan = plans.find(p => p.name === name)!;
-  const book = useBook();
+  const plan = plans.find(p => p.id === chosen) ?? plans[0];
+  const { busy, book } = useBook();
   const pay = usePayment({
-    coupons: coupons.garden,
-    lines: [{ label: `${plan.name} (${period})`, amount: plan.price[period] }],
+    coupons: couponsFor('amc'),
+    lines: [{ label: `${plan.name} (${period})`, amount: priceOf(plan, period) }],
   });
-  const visitsTotal = plan.visits * { Monthly: 1, Quarterly: 3, Yearly: 12 }[period];
   const start = () =>
-    book({
-      kind: 'amc',
-      title: `${plan.name} AMC`,
-      when: `Starts ${day}`,
-      payment: pay.method,
-      details: [['Plan', period], ['Total visits', String(visitsTotal)]],
-      bill: pay.bill,
-      visitsTotal,
-      again: { route: 'Amc' },
-    });
+    book({ kind: 'amc', planId: plan.id, period, when: `Starts ${day}` }, pay.payment);
   return (
     <Screen
       title="AMC Plans"
-      footer={<SubmitButton label="Start plan" total={pay.total} onPress={start} />}
+      footer={<SubmitButton label="Start plan" total={pay.total} busy={busy} onPress={start} />}
     >
       <Hero
         photo={require('../assets/photos/amcphoto.jpg')}
@@ -73,14 +59,14 @@ export function AmcScreen() {
         />
       </View>
       {plans.map((p, i) => {
-        const active = p.name === name;
+        const active = p.id === plan.id;
         return (
           <Pressable
-            key={p.name}
+            key={p.id}
             accessibilityRole="radio"
             accessibilityLabel={p.name}
             accessibilityState={{ selected: active }}
-            onPress={() => setName(p.name)}
+            onPress={() => setChosen(p.id)}
             style={[s.plan, i === 0 && s.gapBig, active && s.planActive]}
           >
             <View style={s.row}>
@@ -92,11 +78,11 @@ export function AmcScreen() {
               />
             </View>
             <View style={[s.row, s.planPriceRow]}>
-              <Text style={s.planPrice}>{rupees(p.price[period])}</Text>
+              <Text style={s.planPrice}>{rupees(priceOf(p, period))}</Text>
               <Text style={s.planVisits}>{p.visits} visits a month</Text>
-              {p.save[period] > 0 && (
+              {savingOf(p, period) > 0 && (
                 <View style={s.saveTag}>
-                  <Text style={s.saveText}>Save {rupees(p.save[period])}</Text>
+                  <Text style={s.saveText}>Save {rupees(savingOf(p, period))}</Text>
                 </View>
               )}
             </View>
@@ -120,6 +106,7 @@ export function AmcScreen() {
 /* ---------- Rental ---------- */
 
 export function RentalScreen({ navigation }: Props<'Rental'>) {
+  const { machines } = useCatalog();
   return (
     <Screen title="Equipment Rental">
       <Hero
@@ -159,7 +146,11 @@ type RentUnit = keyof Machine['rates'];
 const units: RentUnit[] = ['Hour', 'Day', 'Week', 'Month'];
 
 export function MachineScreen({ route }: Props<'Machine'>) {
-  const machine = machines.find(m => m.id === route.params.id) ?? machines[0];
+  const machine = useCatalog().machine(route.params.id);
+  return machine ? <MachineForm machine={machine} /> : <GonePage title="Equipment Rental" />;
+}
+
+function MachineForm({ machine }: { machine: Machine }) {
   const [days] = useState(() => nextDays(7));
   const [unit, setUnit] = useState<RentUnit>('Day');
   const [count, setCount] = useState(1);
@@ -174,35 +165,24 @@ export function MachineScreen({ route }: Props<'Machine'>) {
   const lines: PriceLine[] = [
     { label: `Rent (${count} x ${unit.toLowerCase()})`, amount: rent },
   ];
-  if (driver) {
+  if (driver && machine.driver > 0) {
     lines.push({ label: `Operator (${plural(driverDays, 'day')})`, amount: machine.driver * driverDays });
   }
   if (delivery) {
     lines.push({ label: 'Delivery and pickup', amount: machine.delivery });
   }
   lines.push({ label: 'Refundable deposit', amount: machine.deposit });
-  const book = useBook();
+  const { busy, book } = useBook();
   const pay = usePayment({
-    coupons: coupons.farm,
+    coupons: useCatalog().couponsFor('rental'),
     couponBase: lines.reduce((t, l) => t + l.amount, 0) - machine.deposit,
     lines,
   });
   const request = () =>
-    book({
-      kind: 'rental',
-      title: machine.name,
-      itemId: machine.id,
-      when: whenText(day, slot),
-      vendor: machine.owner,
-      payment: pay.method,
-      details: [
-        ['Rent period', plural(count, unit.toLowerCase())],
-        ['Operator', driver ? 'Yes' : 'No'],
-        ['Machine', delivery ? 'Delivered to you' : 'Self pickup'],
-      ],
-      bill: pay.bill,
-      again: { route: 'Machine', params: { id: machine.id } },
-    });
+    book(
+      { kind: 'rental', machineId: machine.id, unit, count, driver, delivery, when: whenText(day, slot) },
+      pay.payment,
+    );
 
   return (
     <Screen
@@ -212,6 +192,7 @@ export function MachineScreen({ route }: Props<'Machine'>) {
           label="Request rental"
           total={pay.total}
           missing={!machine.available && 'Booked right now'}
+          busy={busy}
           onPress={request}
         />
       }
@@ -263,40 +244,37 @@ export function MachineScreen({ route }: Props<'Machine'>) {
 
 /* ---------- Drone ---------- */
 
-const sprays: (Option & { rate: number; name: string })[] = [
-  { id: 'pesticide', name: 'Pesticide Spray', rate: 500, title: 'Pesticide Spray, ₹500 per acre', text: 'Even spray with less medicine and less water.', icon: 'spray', tone: 'green' },
-  { id: 'fertilizer', name: 'Fertilizer Spray', rate: 450, title: 'Fertilizer Spray, ₹450 per acre', text: 'Liquid feed for standing crops.', icon: 'fertilizer', tone: 'green' },
-  { id: 'orchard', name: 'Orchard Spray', rate: 800, title: 'Orchard Spray, ₹800 per acre', text: 'For mango, orange, guava and other fruit trees.', icon: 'tree', tone: 'green' },
-  { id: 'protection', name: 'Crop Protection', rate: 550, title: 'Crop Protection, ₹550 per acre', text: 'Expert check and the right spray for your crop problem.', icon: 'shield', tone: 'green' },
-];
 const ACRES_PER_HECTARE = 2.471;
 
 export function DroneScreen() {
   const [days] = useState(() => nextDays(7));
-  const [spray, setSpray] = useState('pesticide');
-  const [crop, setCrop] = useState('Wheat');
+  const { sprays, settings, couponsFor } = useCatalog();
+  const [spray, setSpray] = useState(sprays[0].id);
+  const [crop, setCrop] = useState(settings.crops[0]);
   const [unit, setUnit] = useState('Acre');
   const [area, setArea] = useState('');
   const [day, setDay] = useState(days[0]);
   const [slot, setSlot] = useState(timeSlots[0]);
-  const chosen = sprays.find(x => x.id === spray)!;
+  const chosen = sprays.find(x => x.id === spray) ?? sprays[0];
   const size = Number(area) || 0;
   const acres = unit === 'Acre' ? size : size * ACRES_PER_HECTARE;
-  const book = useBook();
+  const { busy, book } = useBook();
   const pay = usePayment({
-    coupons: coupons.farm,
+    coupons: couponsFor('drone'),
     lines: [{ label: chosen.name, amount: Math.round(chosen.rate * acres) }],
   });
+  const options = sprays.map(x => ({
+    id: x.id,
+    title: `${x.name}, ${rupees(x.rate)} per acre`,
+    text: x.about,
+    icon: isIcon(x.icon) ? x.icon : ('spray' as const),
+    tone: 'green' as const,
+  }));
   const confirm = () =>
-    book({
-      kind: 'drone',
-      title: `Drone ${chosen.name}`,
-      when: whenText(day, slot),
-      payment: pay.method,
-      details: [['Crop', crop], ['Farm area', plural(size, unit.toLowerCase())]],
-      bill: pay.bill,
-      again: { route: 'Drone' },
-    });
+    book(
+      { kind: 'drone', sprayId: chosen.id, crop, unit, area: size, when: whenText(day, slot) },
+      pay.payment,
+    );
   return (
     <Screen
       title="Drone Spraying"
@@ -305,6 +283,7 @@ export function DroneScreen() {
           label="Book drone"
           total={pay.total}
           missing={size <= 0 && 'Enter farm area'}
+          busy={busy}
           onPress={confirm}
         />
       }
@@ -316,10 +295,10 @@ export function DroneScreen() {
         tags={['Trained operator', 'Price per acre']}
       />
       <SectionTitle icon="list" tone="green" title="What do you need?" />
-      <OptionList options={sprays} value={spray} onChange={setSpray} />
+      <OptionList options={options} value={chosen.id} onChange={setSpray} />
       <SectionTitle icon="sprout" tone="green" title="Crop" />
       <Chips
-        options={['Wheat', 'Soybean', 'Paddy', 'Cotton', 'Vegetables']}
+        options={settings.crops}
         value={crop}
         onChange={setCrop}
       />
@@ -353,24 +332,18 @@ export function BusinessScreen() {
   const [place, setPlace] = useState('Hotel');
   const [detail, setDetail] = useState('');
   const [visit, setVisit] = useState(true);
-  const book = useBook();
+  const { busy, book } = useBook();
   const send = () => {
     if (!detail.trim()) {
       Alert.alert('Your requirement', 'Write at least a short line about your need');
       return;
     }
-    book({
-      kind: 'b2b',
-      title: `${need}, ${place}`,
-      when: 'Team will contact you',
-      details: [['Requirement', detail.trim()], ['Site visit', visit ? 'Yes' : 'No']],
-      bill: [],
-    });
+    book({ kind: 'b2b', need, place, detail: detail.trim(), visit });
   };
   return (
     <Screen
       title="For Business"
-      footer={<SubmitButton label="Ask for quotation" onPress={send} />}
+      footer={<SubmitButton label="Ask for quotation" busy={busy} onPress={send} />}
     >
       <Hero
         photo={require('../assets/photos/s11.jpg')}

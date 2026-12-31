@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import type { BookingDraft } from '../data/bookings';
 import { Coupon, discountFor, PriceLine, rupees, sumOf } from '../pricing';
 import { AddressInput, useApp } from '../state/AppState';
 import { colors, fonts } from '../theme';
+import { useAction } from '../useAction';
+import type { BookingInput, PaymentInput } from '../api';
+import { useCatalog } from '../state/Catalog';
 import Icon from './Icon';
 import PrimaryButton from './PrimaryButton';
 import {
@@ -56,6 +58,7 @@ export const addressLine = (a: AddressInput) =>
 
 export function AddressForm({ onSaved }: { onSaved?: () => void }) {
   const { addAddress } = useApp();
+  const { busy, run } = useAction();
   const [kind, setKind] = useState('Home');
   const [line, setLine] = useState('');
   const [city, setCity] = useState('');
@@ -69,8 +72,10 @@ export function AddressForm({ onSaved }: { onSaved?: () => void }) {
       );
       return;
     }
-    addAddress({ kind, line: line.trim(), city: city.trim(), pin });
-    onSaved?.();
+    run(async () => {
+      await addAddress({ kind, line: line.trim(), city: city.trim(), pin });
+      onSaved?.();
+    });
   };
 
   return (
@@ -113,7 +118,7 @@ export function AddressForm({ onSaved }: { onSaved?: () => void }) {
           )
         }
       />
-      <PrimaryButton label="Save address" style={s.gap} onPress={save} />
+      <PrimaryButton label="Save address" busy={busy} style={s.gap} onPress={save} />
     </Card>
   );
 }
@@ -165,9 +170,12 @@ export function PaymentPicker({
   );
 }
 
+const usesCoupon = (bill: PriceLine[], name: string) =>
+  bill.some(line => line.label === `Coupon ${name}`);
+
 /**
  * Payment, coupon and price details: the last part of every booking form.
- * `section` goes on the page; the rest goes into the booking.
+ * `section` goes on the page; `payment` is sent with the booking.
  */
 export function usePayment({
   lines,
@@ -180,24 +188,29 @@ export function usePayment({
   couponBase?: number;
 }) {
   const [method, setMethod] = useState('UPI');
+  const { bookings } = useApp();
   const [code, setCode] = useState('');
-  const [coupon, setCoupon] = useState<Coupon | null>(null);
+  const [coupon, setCoupon] = useState<string | null>(null);
   const base = couponBase ?? sumOf(lines);
-  const discount = discountFor(coupon, base);
+  // The newest rules: the coupon may have changed or ended while this page was open.
+  const current = coupons.find(c => c.name === coupon) ?? null;
+  const discount = discountFor(current, base);
   const bill =
-    coupon && discount > 0
-      ? [...lines, { label: `Coupon ${coupon.code}`, amount: -discount }]
+    current && discount > 0
+      ? [...lines, { label: `Coupon ${current.name}`, amount: -discount }]
       : lines;
 
   const apply = (value: string) => {
-    const found = coupons.find(c => c.code === value.trim().toUpperCase());
+    const found = coupons.find(c => c.name === value.trim().toUpperCase());
     if (!found) {
       Alert.alert('Coupon not found', 'Check the code and try again.');
     } else if (base < found.min) {
       Alert.alert('Coupon not applied', `Needs ${rupees(found.min)} or more.`);
+    } else if (found.once && bookings.some(b => !b.cancelled && usesCoupon(b.bill, found.name))) {
+      Alert.alert('Coupon not applied', 'You have already used this coupon.');
     } else {
-      setCoupon(found);
-      setCode(found.code);
+      setCoupon(found.name);
+      setCode(found.name);
     }
   };
 
@@ -225,21 +238,21 @@ export function usePayment({
           />
         </View>
         {coupons.map(c => (
-          <View key={c.code} style={s.coupon}>
+          <View key={c.name} style={s.coupon}>
             <View style={s.flex}>
               <View style={s.code}>
-                <Text style={s.codeText}>{c.code}</Text>
+                <Text style={s.codeText}>{c.name}</Text>
               </View>
               <Text style={s.small}>{c.text}</Text>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Apply ${c.code}`}
+              accessibilityLabel={`Apply ${c.name}`}
               hitSlop={10}
-              onPress={() => apply(c.code)}
+              onPress={() => apply(c.name)}
             >
               <Text style={s.link}>
-                {coupon?.code === c.code ? 'Applied' : 'Apply'}
+                {coupon === c.name ? 'Applied' : 'Apply'}
               </Text>
             </Pressable>
           </View>
@@ -248,7 +261,13 @@ export function usePayment({
       <PriceDetails lines={bill} />
     </>
   );
-  return { method, bill, total: sumOf(bill), section };
+  const total = sumOf(bill);
+  const payment: PaymentInput = {
+    payment: method,
+    total,
+    ...(current && discount > 0 && { coupon: current.name }),
+  };
+  return { payment, total, section };
 }
 
 export function PriceDetails({ lines }: { lines: PriceLine[] }) {
@@ -286,6 +305,7 @@ export function SubmitButton({
   label,
   total,
   missing,
+  busy,
   onPress,
 }: {
   label: string;
@@ -293,6 +313,7 @@ export function SubmitButton({
   total?: number;
   /** Text shown on the disabled button while something is missing. */
   missing?: string | false;
+  busy?: boolean;
   onPress: () => void;
 }) {
   const { address } = useApp();
@@ -300,26 +321,46 @@ export function SubmitButton({
   return (
     <PrimaryButton
       disabled={!!blocked}
+      busy={busy}
       label={blocked || (total ? `${label}, ${rupees(total)}` : label)}
       onPress={onPress}
     />
   );
 }
 
-/** Saves a sample booking with the chosen address and opens its confirmation. */
+const newKey = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** Books at the chosen address and opens the confirmation. */
 export function useBook() {
   const navigation = useNavigation<any>();
-  const { address, book } = useApp();
-  return (draft: Omit<BookingDraft, 'address'>) => {
-    if (!address) {
-      return;
-    }
-    const id = book({ ...draft, address: addressLine(address) });
-    navigation.reset({
-      index: 1,
-      routes: [{ name: 'Tabs' }, { name: 'Done', params: { id } }],
-    });
-  };
+  const { address, book: send } = useApp();
+  const { refresh } = useCatalog();
+  const { busy, run } = useAction();
+  /** The same details sent again, as after a lost answer, carry the same key. */
+  const last = useRef({ text: '', key: '' });
+  const book = (input: BookingInput, payment?: PaymentInput, onBooked?: () => void) =>
+    run(
+      async () => {
+        const text = JSON.stringify([input, payment, address?.id]);
+        if (last.current.text !== text) {
+          last.current = { text, key: newKey() };
+        }
+        const id = await send(input, last.current.key, payment);
+        onBooked?.();
+        navigation.reset({
+          index: 1,
+          routes: [{ name: 'Tabs' }, { name: 'Done', params: { id } }],
+        });
+      },
+      error => {
+        if (error.status === 409 || error.status === 400) {
+          // A price, coupon or item has changed; show the new one.
+          refresh();
+        }
+        Alert.alert('Not booked yet', error.message);
+      },
+    );
+  return { busy, book };
 }
 
 const s = StyleSheet.create({

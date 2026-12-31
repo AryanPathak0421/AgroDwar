@@ -1,0 +1,778 @@
+{
+  "services": [
+    {
+      "id": "rooftop",
+      "name": "Rooftop Farming",
+      "group": "Farming",
+      "price": 4999,
+      "unit": "per setup",
+      "about": "Grow fresh vegetables on your roof with a complete, waterproof setup.",
+      "includes": [
+        "Roof and sunlight check",
+        "Grow bags and soil mix",
+        "Seasonal saplings",
+        "Care training"
+      ],
+      "photo": "s1.jpg",
+      "home": 1
+    },
+    {
+      "id": "terrace",
+      "name": "Terrace & Balcony Garden",
+      "group": "Farming",
+      "price": 2499,
+      "unit": "per setup",
+      "about": "A green balcony or terrace planned for your space and sunlight.",
+      "includes": [
+        "Layout planning",
+        "Pots and planters",
+        "Plant selection",
+        "First month care tips"
+      ],
+      "photo": "s2.jpg",
+      "home": 2
+    },
+    {
+      "id": "vertical",
+      "name": "Vertical Garden",
+      "group": "Farming",
+      "price": 350,
+      "unit": "per sq ft",
+      "about": "Living green walls for homes, shops and offices.",
+      "includes": [
+        "Wall frame",
+        "Plants and liner",
+        "Drip watering",
+        "Installation"
+      ],
+      "photo": "s3.jpg",
+      "home": 3
+    },
+    {
+      "id": "indoor",
+      "name": "Indoor Garden",
+      "group": "Farming",
+      "price": 1499,
+      "unit": "per room",
+      "about": "Easy-care indoor plants placed for light and clean air.",
+      "includes": [
+        "Light check",
+        "Indoor plants",
+        "Decorative pots",
+        "Care card"
+      ],
+      "photo": "s4.jpg",
+      "home": null
+    },
+    {
+      "id": "landscaping",
+      "name": "Gardening & Landscaping",
+      "group": "Garden care",
+      "price": 799,
+      "unit": "per visit",
+      "about": "Trimming, weeding, feeding and shaping by a trained gardener.",
+      "includes": [
+        "Pruning and weeding",
+        "Fertilizer feed",
+        "Pest check",
+        "Clean-up"
+      ],
+      "photo": "s5.jpg",
+      "home": null
+    },
+    {
+      "id": "renovation",
+      "name": "Garden Renovation",
+      "group": "Projects",
+      "price": 7999,
+      "unit": "starting",
+      "about": "Turn an old or unused garden into a fresh one.",
+      "includes": [
+        "Site visit",
+        "New design",
+        "Old plant removal",
+        "Replanting"
+      ],
+      "photo": "s6.jpg",
+      "home": null
+    },
+    {
+      "id": "plantation",
+      "name": "Plantation & Maintenance",
+      "group": "Garden care",
+      "price": 999,
+      "unit": "per visit",
+      "about": "New plantation with follow-up care so plants survive and grow.",
+      "includes": [
+        "Pit digging",
+        "Saplings",
+        "Manure",
+        "Follow-up visit"
+      ],
+      "photo": "s7.jpg",
+      "home": 4
+    },
+    {
+      "id": "lawn",
+      "name": "Lawn Care",
+      "group": "Garden care",
+      "price": 599,
+      "unit": "per visit",
+      "about": "Mowing, levelling and feeding for a thick green lawn.",
+      "includes": [
+        "Mowing",
+        "Edge cutting",
+        "Lawn feed",
+        "Weed removal"
+      ],
+      "photo": "s8.jpg",
+      "home": null
+    },
+    {
+      "id": "irrigation",
+      "name": "Irrigation Installation",
+      "group": "Projects",
+      "price": 3499,
+      "unit": "starting",
+      "about": "Drip and sprinkler systems that save water and time.",
+      "includes": [
+        "Water point check",
+        "Pipes and drippers",
+        "Timer setup",
+        "Testing"
+      ],
+      "photo": "s9.jpg",
+      "home": null
+    },
+    {
+      "id": "expert",
+      "name": "Expert Consultation",
+      "group": "Garden care",
+      "price": 299,
+      "unit": "per call",
+      "about": "Talk to a garden or farm expert about your plants or crop.",
+      "includes": [
+        "30 minute call",
+        "Problem check",
+        "Written advice"
+      ],
+      "photo": "s10.jpg",
+      "home": null
+    },
+    {
+      "id": "commercial",
+      "name": "Commercial Garden Projects",
+      "group": "Projects",
+      "price": 24999,
+      "unit": "starting",
+      "about": "Gardens for offices, schools, hotels and housing societies.",
+      "includes": [
+        "Site inspection",
+        "Design and quotation",
+        "Execution team",
+        "Handover"
+      ],
+      "photo": "s11.jpg",
+      "home": null
+    }
+  ],
+  "products": [
+    {
+      "id": "tulsi",
+      "name": "Tulsi Plant",
+      "note": "4 inch pot",
+      "group": "Plants",
+      "price": 99,
+      "mrp": 149,
+      "rating": 4.7,
+      "about": "Healthy tulsi in a nursery pot. Needs 4 to 5 hours of sunlight.",
+      "photo": "p1.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "money",
+      "name": "Money Plant",
+      "note": "Hanging",
+      "group": "Plants",
+      "price": 269,
+      "mrp": 299,
+      "rating": 4.6,
+      "about": "Easy indoor plant that grows in soil or water.",
+      "photo": "p2.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": 4
+    },
+    {
+      "id": "rose",
+      "name": "Rose Sapling",
+      "note": "6 inch pot",
+      "group": "Plants",
+      "price": 179,
+      "mrp": 249,
+      "rating": 4.4,
+      "about": "Grafted red rose. Keep in full sunlight and water daily.",
+      "photo": "p3.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "mango",
+      "name": "Mango Sapling",
+      "note": "2 ft",
+      "group": "Plants",
+      "price": 349,
+      "mrp": 450,
+      "rating": 4.5,
+      "about": "Grafted mango sapling for garden or farm planting.",
+      "photo": "p4.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "tomato",
+      "name": "Tomato Seeds",
+      "note": "50 seeds",
+      "group": "Seeds",
+      "price": 49,
+      "mrp": 70,
+      "rating": 4.5,
+      "about": "High germination hybrid tomato seeds for pots and fields.",
+      "photo": "p5.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "vegseeds",
+      "name": "Vegetable Seed Pack",
+      "note": "10 varieties",
+      "group": "Seeds",
+      "price": 249,
+      "mrp": 350,
+      "rating": 4.8,
+      "about": "Ten kitchen garden vegetables with a sowing guide.",
+      "photo": "p6.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "marigold",
+      "name": "Marigold Seeds",
+      "note": "40 seeds",
+      "group": "Seeds",
+      "price": 39,
+      "mrp": 60,
+      "rating": 4.3,
+      "about": "Bright orange marigold, flowers in about 8 weeks.",
+      "photo": "p7.jpg",
+      "icon": null,
+      "soldOut": true,
+      "home": null
+    },
+    {
+      "id": "growbags",
+      "name": "Grow Bags",
+      "note": "12 x 12 in, set of 5",
+      "group": "Pots",
+      "price": 299,
+      "mrp": 399,
+      "rating": 4.6,
+      "about": "UV-treated grow bags with drain holes.",
+      "photo": null,
+      "icon": "sack",
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "planter",
+      "name": "Ceramic Planter",
+      "note": "6 inch",
+      "group": "Pots",
+      "price": 449,
+      "mrp": 599,
+      "rating": 4.4,
+      "about": "Glazed planter with a drain hole and plate.",
+      "photo": "p9.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "soilmix",
+      "name": "Potting Soil Mix",
+      "note": "5 kg",
+      "group": "Soil",
+      "price": 199,
+      "mrp": 260,
+      "rating": 4.5,
+      "about": "Ready mix of soil, cocopeat and compost.",
+      "photo": "p10.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "vermi",
+      "name": "Vermicompost",
+      "note": "5 kg",
+      "group": "Fertilizer",
+      "price": 179,
+      "mrp": 240,
+      "rating": 4.7,
+      "about": "Organic compost for all plants. No bad smell.",
+      "photo": "p11.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "neem",
+      "name": "Neem Cake Powder",
+      "note": "1 kg",
+      "group": "Fertilizer",
+      "price": 149,
+      "mrp": 199,
+      "rating": 4.4,
+      "about": "Natural plant food that also keeps soil pests away.",
+      "photo": null,
+      "icon": "fertilizer",
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "toolset",
+      "name": "Garden Tool Set",
+      "note": "5 pieces",
+      "group": "Tools",
+      "price": 499,
+      "mrp": 699,
+      "rating": 4.6,
+      "about": "Trowel, fork, weeder, cultivator and pruner.",
+      "photo": "p13.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "sprayer",
+      "name": "Pressure Sprayer",
+      "note": "2 litre",
+      "group": "Tools",
+      "price": 349,
+      "mrp": 499,
+      "rating": 4.3,
+      "about": "Hand pump sprayer with an adjustable nozzle.",
+      "photo": null,
+      "icon": "spray",
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "drip",
+      "name": "Drip Irrigation Kit",
+      "note": "50 plants",
+      "group": "Tools",
+      "price": 899,
+      "mrp": 1299,
+      "rating": 4.5,
+      "about": "Pipes, drippers and connectors for home gardens.",
+      "photo": "p15.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "kit",
+      "name": "Kitchen Garden Kit",
+      "note": "Starter",
+      "group": "Tools",
+      "price": 799,
+      "mrp": 1099,
+      "rating": 4.8,
+      "about": "Grow bags, soil, compost, seeds and tools in one box.",
+      "photo": "p16.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "snake",
+      "name": "Snake Plant",
+      "note": "Air Purifier",
+      "group": "Plants",
+      "price": 449,
+      "mrp": 499,
+      "rating": 4.9,
+      "about": "Tough indoor plant that needs little light and water.",
+      "photo": "p17.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": 1
+    },
+    {
+      "id": "areca",
+      "name": "Areca Palm",
+      "note": "Indoor",
+      "group": "Plants",
+      "price": 879,
+      "mrp": 999,
+      "rating": 4.9,
+      "about": "Soft green palm for a bright room or office desk.",
+      "photo": "p18.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": 2
+    },
+    {
+      "id": "aloe",
+      "name": "Aloe Vera",
+      "note": "Sunny window",
+      "group": "Plants",
+      "price": 199,
+      "mrp": 249,
+      "rating": 4.9,
+      "about": "Easy succulent in a clay pot. Water it once a week.",
+      "photo": "p19.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    },
+    {
+      "id": "spider",
+      "name": "Spider Plant",
+      "note": "Low Light",
+      "group": "Plants",
+      "price": 349,
+      "mrp": 399,
+      "rating": 4.9,
+      "about": "Arching striped leaves. Cleans the air and grows well in low light.",
+      "photo": "p20.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": 3
+    },
+    {
+      "id": "bonsai",
+      "name": "Bonsai Tree",
+      "note": "Outdoor, 5 years",
+      "group": "Plants",
+      "price": 1499,
+      "mrp": 1799,
+      "rating": 4.9,
+      "about": "Shaped bonsai in a ceramic tray. Needs morning sun.",
+      "photo": "p21.jpg",
+      "icon": null,
+      "soldOut": false,
+      "home": null
+    }
+  ],
+  "machines": [
+    {
+      "id": "tractor",
+      "name": "Tractor 45 HP",
+      "owner": "Aanand Agro Rentals",
+      "km": 3.2,
+      "rates": {
+        "Hour": 700,
+        "Day": 4500,
+        "Week": 27000,
+        "Month": 95000
+      },
+      "driver": 800,
+      "delivery": 600,
+      "deposit": 5000,
+      "specs": [
+        "45 HP diesel",
+        "Power steering",
+        "1600 kg lift"
+      ],
+      "available": true,
+      "photo": "e1.jpg"
+    },
+    {
+      "id": "thresher",
+      "name": "Thresher",
+      "owner": "Kisan Machinery Point",
+      "km": 5.6,
+      "rates": {
+        "Hour": 900,
+        "Day": 5500,
+        "Week": 33000,
+        "Month": 110000
+      },
+      "driver": 900,
+      "delivery": 900,
+      "deposit": 6000,
+      "specs": [
+        "Wheat, soybean and gram",
+        "35 HP and above",
+        "12 quintal per hour"
+      ],
+      "available": true,
+      "photo": "e2.jpg"
+    },
+    {
+      "id": "rotavator",
+      "name": "Rotavator 6 ft",
+      "owner": "Aanand Agro Rentals",
+      "km": 3.2,
+      "rates": {
+        "Hour": 500,
+        "Day": 3000,
+        "Week": 18000,
+        "Month": 60000
+      },
+      "driver": 700,
+      "delivery": 500,
+      "deposit": 3000,
+      "specs": [
+        "6 ft width",
+        "42 blades",
+        "40 HP and above"
+      ],
+      "available": true,
+      "photo": "e3.jpg"
+    },
+    {
+      "id": "tiller",
+      "name": "Power Tiller",
+      "owner": "Shree Farm Tools",
+      "km": 7.1,
+      "rates": {
+        "Hour": 300,
+        "Day": 1800,
+        "Week": 10800,
+        "Month": 36000
+      },
+      "driver": 600,
+      "delivery": 400,
+      "deposit": 2000,
+      "specs": [
+        "12 HP diesel",
+        "Good for small fields"
+      ],
+      "available": true,
+      "photo": "e4.jpg"
+    },
+    {
+      "id": "pump",
+      "name": "Water Pump 5 HP",
+      "owner": "Shree Farm Tools",
+      "km": 7.1,
+      "rates": {
+        "Hour": 120,
+        "Day": 700,
+        "Week": 4200,
+        "Month": 14000
+      },
+      "driver": 500,
+      "delivery": 250,
+      "deposit": 1000,
+      "specs": [
+        "5 HP diesel",
+        "3 inch outlet"
+      ],
+      "available": false,
+      "photo": "e5.jpg"
+    }
+  ],
+  "plans": [
+    {
+      "id": "basic",
+      "name": "Basic Care",
+      "visits": 2,
+      "monthly": 799,
+      "quarterly": 2277,
+      "yearly": 8150,
+      "points": [
+        "Watering check",
+        "Pruning and cleaning",
+        "Visit report"
+      ]
+    },
+    {
+      "id": "standard",
+      "name": "Standard Care",
+      "visits": 4,
+      "monthly": 1499,
+      "quarterly": 4272,
+      "yearly": 15290,
+      "points": [
+        "Everything in Basic",
+        "Fertilizer included",
+        "Pest control",
+        "Same gardener"
+      ]
+    },
+    {
+      "id": "premium",
+      "name": "Premium Care",
+      "visits": 8,
+      "monthly": 2799,
+      "quarterly": 7977,
+      "yearly": 28550,
+      "points": [
+        "Everything in Standard",
+        "Plant replacement",
+        "Seasonal flowers",
+        "Priority support"
+      ]
+    }
+  ],
+  "sprays": [
+    {
+      "id": "pesticide",
+      "name": "Pesticide Spray",
+      "rate": 500,
+      "about": "Even spray with less medicine and less water.",
+      "icon": "spray"
+    },
+    {
+      "id": "fertilizer",
+      "name": "Fertilizer Spray",
+      "rate": 450,
+      "about": "Liquid feed for standing crops.",
+      "icon": "fertilizer"
+    },
+    {
+      "id": "orchard",
+      "name": "Orchard Spray",
+      "rate": 800,
+      "about": "For mango, orange, guava and other fruit trees.",
+      "icon": "tree"
+    },
+    {
+      "id": "protection",
+      "name": "Crop Protection",
+      "rate": 550,
+      "about": "Expert check and the right spray for your crop problem.",
+      "icon": "shield"
+    }
+  ],
+  "coupons": [
+    {
+      "name": "WELCOME50",
+      "text": "₹50 off, one time, on ₹299 or more",
+      "kinds": [
+        "service",
+        "amc",
+        "order",
+        "rental",
+        "drone"
+      ],
+      "min": 299,
+      "percent": null,
+      "flat": 50,
+      "max": null,
+      "once": true,
+      "endsOn": null
+    },
+    {
+      "name": "GARDEN15",
+      "text": "15% off garden work, up to ₹300, on ₹499 or more",
+      "kinds": [
+        "service",
+        "amc"
+      ],
+      "min": 499,
+      "percent": 15,
+      "flat": null,
+      "max": 300,
+      "once": false,
+      "endsOn": null
+    },
+    {
+      "name": "FARM5",
+      "text": "5% off machines and drone, up to ₹500, on ₹1,000 or more",
+      "kinds": [
+        "rental",
+        "drone"
+      ],
+      "min": 1000,
+      "percent": 5,
+      "flat": null,
+      "max": 500,
+      "once": false,
+      "endsOn": null
+    },
+    {
+      "name": "GREEN10",
+      "text": "10% off plants, seeds and tools, up to ₹150, on ₹299 or more",
+      "kinds": [
+        "order"
+      ],
+      "min": 299,
+      "percent": 10,
+      "flat": null,
+      "max": 150,
+      "once": false,
+      "endsOn": null
+    }
+  ],
+  "vendors": [],
+  "banners": [
+    {
+      "id": "home",
+      "name": "Transform\nYour Space\nwith Greenery",
+      "text": "Plant. Design. Maintain.",
+      "button": "Book a Service",
+      "place": "top",
+      "link": "Services",
+      "photo": null
+    },
+    {
+      "id": "amc",
+      "name": "Annual Care, Greater Savings",
+      "text": "Get 15% OFF on Yearly AMC Plans",
+      "button": "View AMC Plans",
+      "place": "amc",
+      "link": "Amc",
+      "photo": null
+    }
+  ],
+  "faqs": [
+    {
+      "id": "book",
+      "name": "How do I book a service?",
+      "answer": "Open Services, choose one, pick a date and vendor, then confirm."
+    },
+    {
+      "id": "cancel",
+      "name": "Can I cancel?",
+      "answer": "Yes, until the vendor is on the way or the order is shipped."
+    },
+    {
+      "id": "deposit",
+      "name": "When is my rental deposit returned?",
+      "answer": "After the machine comes back and is checked by the owner."
+    },
+    {
+      "id": "return",
+      "name": "How do I return a product?",
+      "answer": "Open the delivered order in My Bookings and tap Return or exchange."
+    },
+    {
+      "id": "quotation",
+      "name": "How do I get a quotation for a big project?",
+      "answer": "Open Business Projects on Home and write your need."
+    }
+  ],
+  "notices": [],
+  "settings": {
+    "deliveryFee": 49,
+    "freeFrom": 499,
+    "crops": [
+      "Wheat",
+      "Soybean",
+      "Paddy",
+      "Cotton",
+      "Vegetables"
+    ]
+  }
+}

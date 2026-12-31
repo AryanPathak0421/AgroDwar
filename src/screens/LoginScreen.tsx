@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { api } from '../api';
 import AuthLayout from '../components/AuthLayout';
 import Icon, { IconName } from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
 import { Field } from '../components/ui';
 import type { RootStackParamList } from '../navigation/types';
-import { useApp } from '../state/AppState';
 import { colors, fonts, Tone, tones } from '../theme';
+import { useAction } from '../useAction';
 
 const tiles: { icon: IconName; label: string; tone: Tone }[] = [
   { icon: 'tulip', label: 'Garden care', tone: 'green' },
@@ -18,17 +19,18 @@ const tiles: { icon: IconName; label: string; tone: Tone }[] = [
 type Props = NativeStackScreenProps<RootStackParamList, 'Login'>;
 
 export default function LoginScreen({ navigation }: Props) {
-  const { setMobile } = useApp();
+  const { busy, run } = useAction();
   const [value, setValue] = useState('');
 
-  // No SMS is sent yet: the backend must do that here.
   const sendOtp = () => {
     if (value.length !== 10) {
       Alert.alert('Check the number', 'Enter a 10 digit mobile number.');
       return;
     }
-    setMobile(value);
-    navigation.navigate('Otp');
+    run(async () => {
+      await api.sendOtp(value);
+      navigation.navigate('Otp', { mobile: value });
+    });
   };
 
   return (
@@ -41,7 +43,7 @@ export default function LoginScreen({ navigation }: Props) {
         value={value}
         onChangeText={v => setValue(v.replace(/\D/g, ''))}
       />
-      <PrimaryButton label="Send OTP" style={s.button} onPress={sendOtp} />
+      <PrimaryButton label="Send OTP" busy={busy} style={s.button} onPress={sendOtp} />
       <View style={s.tiles}>
         {tiles.map(tile => (
           <View key={tile.label} style={[s.tile, { backgroundColor: tones[tile.tone].bg }]}>
