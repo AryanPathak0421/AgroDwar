@@ -1,6 +1,6 @@
 export type Kind =
   | 'products' | 'services' | 'machines' | 'plans' | 'sprays' | 'coupons' | 'vendors' | 'banners'
-  | 'notices' | 'faqs' | 'vendorplans';
+  | 'faqs' | 'vendorplans';
 /** One row of a list; which fields it has depends on the kind, see fields.ts. */
 export type Item = {
   id: string;
@@ -200,6 +200,10 @@ export type Report = {
     received: number; refunded: number;
   }[];
 };
+export type Audience = 'customers' | 'vendors' | 'everyone';
+export type Broadcast = {
+  id: string; audience: Audience; name: string; text: string; active: boolean; sentBy: string | null; createdAt: string;
+};
 export type Settings = {
   deliveryFee: number; freeFrom: number; crops: string[]; vendorCommission: number; minWithdrawal: number;
 };
@@ -290,6 +294,11 @@ export const api = {
   requests: (state: string, page: number) =>
     request<Page<Request>>('GET', '/requests' + ask({ state, page })),
   reply: (id: number, text: string) => request<unknown>('POST', `/requests/${id}/reply`, { text }),
+  broadcasts: (page: number) =>
+    request<Page<Broadcast> & { reach: { customers: number; vendors: number } }>('GET', '/broadcasts' + ask({ page })),
+  broadcast: (body: { audience: Audience; name: string; text: string }) => request<Broadcast>('POST', '/broadcasts', body),
+  showBroadcast: (id: string, active: boolean) => request<unknown>('PUT', `/broadcasts/${id}/active`, { active }),
+  removeBroadcast: (id: string) => request<void>('DELETE', `/broadcasts/${id}`),
   settings: () => request<Settings>('GET', '/settings'),
   saveSettings: (body: object) => request<Settings>('PUT', '/settings', body),
   savePhoto: (file: File) => request<{ photo: string }>('POST', '/photos', file),

@@ -71,7 +71,8 @@ export type VendorState = {
   withdrawals: {
     id: number; amount: number; status: 'pending' | 'paid' | 'rejected'; reason: string | null; account: string; at: number;
   }[];
-  notices: { id: number; text: string; at: number; bookingId: string | null }[];
+  /** `title`: only broadcasts of the office have one. */
+  notices: { id: number | string; title?: string | null; text: string; at: number; bookingId: string | null }[];
   unseen: number;
 };
 

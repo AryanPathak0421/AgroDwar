@@ -77,7 +77,8 @@ test('wallet, editing, a new kind of business and log out', async () => {
     money: { balance: 1500, available: 900, waiting: 600, requested: 0, earned: 2000, paid: 500 },
     finished: [{ id: 'AD1', kind: 'service', title: 'Lawn', at: Date.now(), gross: 2222, commission: 222 }],
     payments: [{ id: 1, kind: 'payout', amount: 500, method: 'UPI', note: 'UTR1', at: 5, bookingId: null }],
-    notices: [{ id: 1, text: 'Your account is approved', at: 5, bookingId: null }],
+    notices: [{ id: 1, text: 'Your account is approved', at: 5, bookingId: null },
+      { id: 'diwali', title: 'Diwali', text: 'The office is closed on Monday', at: 4, bookingId: null }],
     unseen: 1,
   }));
   let tree = await openApp();
@@ -87,6 +88,7 @@ test('wallet, editing, a new kind of business and log out', async () => {
   await press(tree, 'Notifications, 1 new');
   expect(server.last().what).toBe('POST /vendor/notices/read');
   expect(has(tree, 'Your account is approved')).toBe(true);
+  expect(has(tree, 'Diwali') && has(tree, 'The office is closed on Monday')).toBe(true);
   await press(tree, 'Back');
 
   await openTab(tree, 'Wallet');

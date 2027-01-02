@@ -13,7 +13,7 @@ import { storePhoto, UPLOADS } from '../photos.js';
 import { PrismaService } from '../prisma.service.js';
 import { check } from '../validation.js';
 import {
-  BannerDto, CouponDto, FaqDto, MachineDto, NoticeDto, PlanDto, ProductDto, ServiceDto, SprayDto, VendorDto,
+  BannerDto, CouponDto, FaqDto, MachineDto, PlanDto, ProductDto, ServiceDto, SprayDto, VendorDto,
   VendorPlanDto,
 } from './admin.dto.js';
 
@@ -30,7 +30,6 @@ const lists = {
   vendors: { table: 'vendor', dto: VendorDto },
   vendorplans: { table: 'vendorPlan', dto: VendorPlanDto },
   banners: { table: 'banner', dto: BannerDto },
-  notices: { table: 'notice', dto: NoticeDto },
   faqs: { table: 'faq', dto: FaqDto },
 } as const;
 type List = keyof typeof lists;
@@ -41,9 +40,7 @@ export class AdminCatalogService {
   constructor(private readonly prisma: PrismaService) {}
 
   all(list: string): Promise<unknown[]> {
-    return this.table(this.known(list)).findMany({
-      orderBy: list === 'notices' ? { createdAt: 'desc' } : inOrder,
-    });
+    return this.table(this.known(list)).findMany({ orderBy: inOrder });
   }
 
   async add(list: string, body: unknown) {

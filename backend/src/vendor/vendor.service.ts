@@ -18,6 +18,7 @@ import { MachineItemDto, ProductItemDto, type ProfileDto, RateDto } from './vend
 type Db = Prisma.TransactionClient;
 const MAX_SHOWN = 200;
 const MAX_ITEMS = 300;
+const forVendors = { active: true, audience: { in: ['vendors', 'everyone'] } };
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 /** Items with what customers see now: admins can edit products and machines too. */
@@ -51,7 +52,7 @@ export class VendorService {
   async state(vendorId: string) {
     const db = this.prisma;
     const v = await db.vendor.findUniqueOrThrow({ where: { id: vendorId } });
-    const [settings, items, services, sprays, jobs, [money], finished, payments, withdrawals, notices, unseen] =
+    const [settings, items, services, sprays, jobs, [money], finished, payments, withdrawals, notices, unseen, news, unseenNews] =
       await Promise.all([
         db.settings.findUniqueOrThrow({ where: { id: 1 } }),
         db.vendorItem.findMany({ where: { vendorId }, orderBy: { requestedAt: 'desc' } }).then(x => withRows(db, x)),
@@ -68,6 +69,9 @@ export class VendorService {
         db.withdrawal.findMany({ where: { vendorId }, orderBy: { id: 'desc' }, take: MAX_SHOWN }),
         db.vendorNotice.findMany({ where: { vendorId }, orderBy: { id: 'desc' }, take: 100 }),
         db.vendorNotice.count({ where: { vendorId, id: { gt: v.seenNotice } } }),
+        // Broadcasts are for approved vendors.
+        v.active ? db.notice.findMany({ where: forVendors, orderBy: { createdAt: 'desc' }, take: 50 }) : [],
+        v.active ? db.notice.count({ where: { ...forVendors, createdAt: { gt: v.newsSeenAt } } }) : 0,
       ]);
     return {
       mobile: v.mobile,
@@ -110,10 +114,13 @@ export class VendorService {
       withdrawals: withdrawals.map(w => ({
         id: w.id, amount: w.amount, status: w.status, reason: w.reason, account: w.account.slice(-4), at: w.createdAt.getTime(),
       })),
-      notices: notices.map(n => ({
-        id: n.id, text: n.text, at: n.at.getTime(), bookingId: n.bookingNumber && codeOf(n.bookingNumber),
-      })),
-      unseen,
+      notices: [
+        ...notices.map(n => ({
+          id: n.id, title: null, text: n.text, at: n.at.getTime(), bookingId: n.bookingNumber && codeOf(n.bookingNumber),
+        })),
+        ...news.map(n => ({ id: n.id, title: n.name, text: n.text, at: n.createdAt.getTime(), bookingId: null })),
+      ].sort((x, y) => y.at - x.at),
+      unseen: unseen + unseenNews,
     };
   }
 
@@ -177,7 +184,7 @@ export class VendorService {
   }
   async readNotices(v: Vendor) {
     const newest = await this.prisma.vendorNotice.findFirst({ where: { vendorId: v.id }, orderBy: { id: 'desc' } });
-    await this.prisma.vendor.update({ where: { id: v.id }, data: { seenNotice: newest?.id ?? 0 } });
+    await this.prisma.vendor.update({ where: { id: v.id }, data: { seenNotice: newest?.id ?? 0, newsSeenAt: new Date() } });
   }
 
   /* ---------- What the vendor offers ---------- */

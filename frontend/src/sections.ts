@@ -54,8 +54,8 @@ export const groups: { title?: string; sections: Section[] }[] = [
   {
     title: 'App',
     sections: [
+      { id: 'broadcast', title: 'Broadcast', icon: 'M4 10v5h3l8 4V6l-8 4zM7 15v5h3v-3.5M18.5 9.5a4.5 4.5 0 0 1 0 6' },
       { id: 'banners', title: 'Banners', icon: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9h.01' },
-      { id: 'notices', title: 'Notices', icon: 'M6 17V11a6 6 0 0 1 12 0v6zM4 17h16M10 20h4' },
       { id: 'reviews', title: 'Reviews', icon: 'M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z' },
       { id: 'support', title: 'Support', icon: 'M4 5h16v11H9l-5 4z' },
       { id: 'faqs', title: 'Common questions', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.5h.01' },

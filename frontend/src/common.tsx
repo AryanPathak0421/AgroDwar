@@ -150,7 +150,7 @@ export function useSearch(start = '') {
 }
 
 /** Asks in the style of the panel, in place of confirm() of the browser. Escape means no. */
-export function askFirst(title: string, text: string, yes: string, no: string) {
+export function askFirst(title: string, text: string, yes: string, no: string, danger = true) {
   return new Promise<boolean>(done => {
     const dialog = document.createElement('dialog');
     dialog.className = 'ask';
@@ -167,7 +167,7 @@ export function askFirst(title: string, text: string, yes: string, no: string) {
     add(dialog, 'p', text);
     const answers = add(dialog, 'div', '', 'answers');
     add(answers, 'button', no, 'outline').onclick = () => dialog.close();
-    add(answers, 'button', yes, 'danger solid').onclick = () => dialog.close('yes');
+    add(answers, 'button', yes, danger ? 'danger solid' : '').onclick = () => dialog.close('yes');
     // A dialog below this one must not hear its events.
     dialog.oncancel = event => event.stopPropagation();
     dialog.onclose = () => {

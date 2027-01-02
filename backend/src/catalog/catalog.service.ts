@@ -45,7 +45,7 @@ export class CatalogService {
         db.banner.findMany({ ...inOrder, omit: hidden }),
         db.faq.findMany({ ...inOrder, select: { id: true, name: true, answer: true } }),
         db.notice.findMany({
-          where: { active: true },
+          where: { active: true, audience: { in: ['customers', 'everyone'] } },
           orderBy: { createdAt: 'desc' },
           take: 50,
           select: { id: true, name: true, text: true, createdAt: true },

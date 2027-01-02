@@ -9,13 +9,14 @@ import { config } from '../config.js';
 import {
   AdminAuthService, AdminGuard, type AdminRequest, COOKIE, cookieOf, SESSION_LIFE,
 } from './admin-auth.service.js';
+import { AdminBroadcastsService } from './admin-broadcasts.service.js';
 import { AdminBookingsService } from './admin-bookings.service.js';
 import { AdminCatalogService } from './admin-catalog.service.js';
 import { AdminOverviewService } from './admin-overview.service.js';
 import { AdminSubscriptionsService } from './admin-subscriptions.service.js';
 import {
-  AssignDto, BookingsDto, CancelDto, ChargeDto, CustomersDto, LoginDto, MoneyDto, PageDto, PaymentDto, PayoutDto, PeriodDto,
-  QuoteDto, ReplyDto, RequestsDto, SettingsDto, StepDto, SubscribeDto, TrendsDto, VisitDto,
+  AssignDto, BookingsDto, BroadcastDto, CancelDto, ChargeDto, CustomersDto, LoginDto, MoneyDto, PageDto, PaymentDto, PayoutDto, PeriodDto,
+  QuoteDto, ReplyDto, RequestsDto, SettingsDto, ShownDto, StepDto, SubscribeDto, TrendsDto, VisitDto,
 } from './admin.dto.js';
 
 // Scripts cannot read it, other sites cannot use it, and it goes to these calls only.
@@ -63,6 +64,7 @@ export class AdminController {
     private readonly bookings: AdminBookingsService,
     private readonly overview: AdminOverviewService,
     private readonly subscriptions: AdminSubscriptionsService,
+    private readonly broadcasts: AdminBroadcastsService,
   ) {}
 
   @Get('me')
@@ -200,6 +202,24 @@ export class AdminController {
   @Post('requests/:id/reply')
   reply(@Param('id', ParseIntPipe) id: number, @Body() body: ReplyDto) {
     return this.overview.reply(id, body);
+  }
+
+  @Get('broadcasts')
+  allBroadcasts(@Query() query: PageDto) {
+    return this.broadcasts.list(query);
+  }
+  @Post('broadcasts')
+  broadcast(@Body() body: BroadcastDto, @Req() request: AdminRequest) {
+    return this.broadcasts.send(body, request.admin!.email);
+  }
+  @Put('broadcasts/:id/active')
+  showBroadcast(@Param('id') id: string, @Body() { active }: ShownDto) {
+    return this.broadcasts.show(id, active);
+  }
+  @Delete('broadcasts/:id')
+  @HttpCode(204)
+  removeBroadcast(@Param('id') id: string) {
+    return this.broadcasts.remove(id);
   }
 
   @Get('settings')

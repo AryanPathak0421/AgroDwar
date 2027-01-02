@@ -5,7 +5,7 @@ import { Dialog } from '../components/Dialog';
 import { api } from '../api';
 import { Line } from '../components/parts';
 import PrimaryButton from '../components/PrimaryButton';
-import { Card, EmptyState, Facts, Field, LinkRow, Note, Screen, SectionTitle, Segmented, Tag } from '../components/ui';
+import { Card, EmptyState, Facts, Field, IconTile, LinkRow, Note, Screen, SectionTitle, Segmented, Tag } from '../components/ui';
 import { categoryOf } from '../data/catalog';
 import { dateLabel, digits, rupees } from '../data/format';
 import { useVendor } from '../state/AppState';
@@ -118,11 +118,20 @@ export function NoticesScreen() {
   }, [unseen, run]);
   return (
     <Screen title="Notifications">
-      {state.notices.length === 0 && <EmptyState icon="bellOutline" tone="yellow" title="No notifications" text="News about requests and payouts will show here." />}
+      {state.notices.length === 0 && <EmptyState icon="bellOutline" tone="yellow" title="No notifications" text="News about requests, payouts and from the office will show here." />}
       {state.notices.map(n => (
         <Card key={n.id} style={s.notice}>
           {n.bookingId ? (
             <LinkRow icon="bell" tone="green" title={n.text} text={dateLabel(n.at)} onPress={() => navigation.navigate('Job', { id: n.bookingId })} />
+          ) : n.title ? (
+            <View style={s.news}>
+              <IconTile icon="bell" tone="yellow" size={42} />
+              <View style={s.flex}>
+                <Text style={s.newsTitle}>{n.title}</Text>
+                <Text style={s.text}>{n.text}</Text>
+                <Text style={s.newsDate}>{dateLabel(n.at)}</Text>
+              </View>
+            </View>
           ) : (
             <Line title={n.text} text={dateLabel(n.at)} />
           )}
@@ -136,6 +145,9 @@ const s = StyleSheet.create({
   flex: { flex: 1 },
   gap: { marginTop: 14 },
   notice: { marginBottom: 10 },
+  news: { flexDirection: 'row', gap: 12 },
+  newsTitle: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 22, color: colors.text },
+  newsDate: { marginTop: 4, fontFamily: fonts.regular, fontSize: 12, lineHeight: 18, color: colors.muted },
   balance: { backgroundColor: colors.brand },
   balanceLabel: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 20, color: 'rgba(255,255,255,0.85)' },
   balanceValue: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 42, color: colors.white },

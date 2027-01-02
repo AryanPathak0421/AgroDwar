@@ -897,8 +897,6 @@ test('lists, settings and the report', async () => {
   }
   assert.equal((await a.post('/lists/coupons', coupon)).status, 201);
   assert.equal((await a.post('/lists/coupons', coupon)).status, 409);
-  await a.post('/lists/notices', { name: 'Holiday', text: 'Closed on Monday', position: 0, active: true });
-  assert.equal((await call('GET', '/catalog')).body.notices[0].name, 'Holiday');
 
   const before = await a.get('/settings');
   assert.equal((await a.put('/settings', { ...before, deliveryFee: 0 })).status, 200);
@@ -1378,4 +1376,42 @@ test('vendor app: own machine with damage, and drone spraying with a photo', asy
   assert.match((await v.step(d, from, { code })).body.message, /photo/);
   await v.put(`/jobs/${d}/photos`, { photos: [photo] });
   assert.equal((await v.step(d, from, { code })).status, 201);
+});
+
+test('broadcasts reach only those they are for', async () => {
+  const a = await boss('bc@example.com');
+  const v = await approved(a, '9200000061');
+  await v.post('/notices/read');
+  const waiting = await partner('9200000062');
+  const news = { audience: 'customers', name: 'Holiday', text: 'Closed on Monday' };
+  for (const change of [{ audience: 'admins' }, { name: ' ' }, { text: '' }, { text: 'x'.repeat(501) }]) {
+    assert.equal((await a.post('/broadcasts', { ...news, ...change })).status, 400, JSON.stringify(change));
+  }
+  assert.equal((await call('POST', '/admin/broadcasts', news)).status, 401);
+  assert.equal((await a.post('/broadcasts', news)).status, 201);
+  // Pressed twice, or sent again after a lost answer.
+  assert.equal((await a.post('/broadcasts', news)).status, 409);
+  await a.post('/broadcasts', { ...news, audience: 'vendors', name: 'Payouts' });
+  await a.post('/broadcasts', { ...news, audience: 'everyone', name: 'Diwali' });
+
+  const inApp = async () => (await call('GET', '/catalog')).body.notices.map(n => n.name);
+  const forVendor = s => s.notices.filter(n => n.title).map(n => n.title);
+  assert.deepEqual(await inApp(), ['Diwali', 'Holiday']);
+  let state = await v.state();
+  assert.deepEqual([forVendor(state), state.unseen], [['Diwali', 'Payouts'], 2]);
+  assert.equal((await v.post('/notices/read')).body.unseen, 0);
+  state = await waiting.state();
+  assert.deepEqual([forVendor(state), state.unseen], [[], 0]);
+
+  const { rows, total, reach } = await a.get('/broadcasts');
+  assert.deepEqual([total, rows[0].name, rows[0].sentBy], [3, 'Diwali', 'bc@example.com']);
+  assert.ok(reach.vendors >= 1);
+  assert.equal((await a.put(`/broadcasts/${rows[0].id}/active`, { active: false })).status, 200);
+  assert.deepEqual([await inApp(), forVendor(await v.state())], [['Holiday'], ['Payouts']]);
+  await a.put(`/broadcasts/${rows[0].id}/active`, { active: true });
+  assert.deepEqual(await inApp(), ['Diwali', 'Holiday']);
+  assert.equal((await call('DELETE', `/admin/broadcasts/${rows[0].id}`)).status, 401);
+  assert.equal((await a.del(`/broadcasts/${rows[0].id}`)).status, 204);
+  assert.equal((await a.del(`/broadcasts/${rows[0].id}`)).status, 404);
+  assert.deepEqual(await inApp(), ['Holiday']);
 });

@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AdminAuthService } from './admin/admin-auth.service.js';
 import { AdminBookingsService } from './admin/admin-bookings.service.js';
+import { AdminBroadcastsService } from './admin/admin-broadcasts.service.js';
 import { AdminCatalogService } from './admin/admin-catalog.service.js';
 import { AdminOverviewService } from './admin/admin-overview.service.js';
 import { AdminSubscriptionsService } from './admin/admin-subscriptions.service.js';
@@ -65,6 +66,7 @@ import { VendorService } from './vendor/vendor.service.js';
     AdminBookingsService,
     AdminOverviewService,
     AdminSubscriptionsService,
+    AdminBroadcastsService,
     AdminVendorsService,
     VendorAuthService,
     VendorJobsService,

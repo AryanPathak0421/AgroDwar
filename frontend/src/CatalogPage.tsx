@@ -99,13 +99,7 @@ export default function CatalogPage({ kind, status, onLoggedOut }: Props) {
   const groups = [...new Set(rows.map(x => x.group).filter(g => g !== undefined))];
 
   const put = (item: Item) =>
-    setAll(now => {
-      if (kind === 'notices') {
-        // Newest first, as from the server.
-        return now && (now.some(x => x.id === item.id) ? now.map(x => (x.id === item.id ? item : x)) : [item, ...now]);
-      }
-      return now && [...now.filter(x => x.id !== item.id), item].sort(byOrder);
-    });
+    setAll(now => now && [...now.filter(x => x.id !== item.id), item].sort(byOrder));
   const flip = async (item: Item, key: string, text: string) => {
     setSaving(item.id);
     setMessage(null);

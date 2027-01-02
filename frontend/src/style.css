@@ -309,3 +309,16 @@ dialog.ask[open] { display: block; }
 .offer-photo { display: block; width: 100%; max-width: 320px; max-height: 260px; border-radius: 14px; object-fit: cover; }
 .pair { display: contents; }
 .filters + table { margin-top: 14px; }
+
+.broadcast { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: 14px; margin-top: 18px; }
+.broadcast .stack { margin: 0; }
+.broadcast .choice button { font-weight: 600; }
+.phone-card { display: flex; gap: 12px; margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); }
+.phone-card > div { min-width: 0; }
+.phone-card i { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #fdeecb; color: #8a5a00; }
+.phone-card :is(strong, .words) { overflow-wrap: anywhere; }
+.phone-card .words { margin: 2px 0 4px; color: var(--muted); font-size: 14px; }
+.sent { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.sent > :first-child { min-width: 0; }
+.sent strong { overflow-wrap: anywhere; }
+@media (max-width: 720px) { .broadcast { grid-template-columns: 1fr; } .sent { flex-direction: column; } .sent .edit { display: flex; gap: 10px; } }

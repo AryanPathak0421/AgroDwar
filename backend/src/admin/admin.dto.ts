@@ -410,9 +410,19 @@ export class BannerDto extends PhotoItemDto {
   link: string;
 }
 
-export class NoticeDto extends ItemDto {
+export class BroadcastDto {
+  @OneOf('Send to', ['customers', 'vendors', 'everyone'])
+  audience: string;
+
+  @Text('Title', 80)
+  name: string;
+
   @Text('Message', 500)
   text: string;
+}
+export class ShownDto {
+  @IsBoolean()
+  active: boolean;
 }
 
 export class FaqDto extends ItemDto {

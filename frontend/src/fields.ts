@@ -242,17 +242,6 @@ export const kinds: Record<Kind, KindInfo> = {
       position,
     ],
   },
-  notices: {
-    title: 'Notices',
-    one: 'notice',
-    note: x => String(x.text),
-    side: { label: 'Sent', text: x => new Date(String(x.createdAt)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) },
-    help: 'Every customer sees notices under Updates in the app. The phone does not ring.',
-    fields: [
-      { key: 'name', label: 'Title', type: 'text', wide: true },
-      { key: 'text', label: 'Message', type: 'long', wide: true },
-    ],
-  },
   faqs: {
     title: 'Common questions',
     one: 'question',

@@ -1,6 +1,7 @@
 import { FormEvent, StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, BookingKind, Kind } from './api';
+import Broadcasts from './Broadcasts';
 import Bookings from './Bookings';
 import CatalogPage from './CatalogPage';
 import Customers from './Customers';
@@ -146,6 +147,8 @@ function App() {
         return <Reports onLoggedOut={onLoggedOut} />;
       case 'reviews':
         return <Reviews onLoggedOut={onLoggedOut} />;
+      case 'broadcast':
+        return <Broadcasts onLoggedOut={onLoggedOut} />;
       case 'support':
         return <Support onLoggedOut={onLoggedOut} />;
       case 'settings':
