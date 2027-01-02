@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
@@ -210,6 +211,26 @@ test('on the live server only testers get an OTP until SMS works', () => {
   assert.doesNotMatch(send('9000000083'), /4821/);
 });
 
+test('on the live server testers get the fixed OTP, others never do', async () => {
+  const script = `const { AuthService } = await import("./dist/auth/auth.service.js");
+    const codes = async mobile => {
+      const seen = new Set();
+      const auth = new AuthService({ $transaction: async () => ({ id: 1 }) }, { sendOtp: async (_, code) => seen.add(code) });
+      for (let i = 0; i < 20; i++) await auth.sendOtp(mobile);
+      return [...seen];
+    };
+    console.log(JSON.stringify([await codes("9000000081"), (await codes("9000000083")).length > 5]));`;
+  // Not the Sync one: while that waits, the server closes the idle connections of this test.
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    env: {
+      ...process.env, NODE_ENV: 'production', OTP_TEST_CODE: '', RAZORPAY_KEY_ID: '', RAZORPAY_KEY_SECRET: '',
+      OTP_TESTERS: '9000000081',
+    },
+  });
+  assert.deepEqual(JSON.parse(stdout), [['1234'], true]);
+});
+
 test('wrong details get one clear sentence', async () => {
   const { token } = await logIn('9000000009');
   const cases = [
@@ -360,7 +381,9 @@ test('customers, strangers and other websites cannot use the admin calls', async
     ['POST', '/bookings/1001/payment'], ['GET', '/payments'], ['POST', '/payouts'], ['GET', '/subscriptions'],
     ['POST', '/vendors/x/subscription'], ['POST', '/subscriptions/1/payment'], ['POST', '/subscriptions/1/cancel'], ['GET', '/reviews'],
     ['GET', '/report?from=2027-01-01&to=2027-01-02'], ['GET', '/requests'], ['POST', '/requests/1/reply'],
-    ['GET', '/settings'], ['PUT', '/settings'],
+    ['GET', '/settings'], ['PUT', '/settings'], ['GET', '/vendors'], ['GET', '/vendors/x'], ['POST', '/vendors/x/decision'],
+    ['PUT', '/vendors/x/commission'], ['POST', '/vendors/x/payin'], ['GET', `/papers/${'a'.repeat(24)}.png`],
+    ['GET', '/vendor-items'], ['POST', '/vendor-items/x/decision'], ['GET', '/withdrawals'], ['POST', '/withdrawals/1/decision'],
   ]) {
     const body = method === 'GET' ? null : fern;
     assert.equal((await admin(method, path, body)).status, 401, path);
@@ -1018,4 +1041,341 @@ test('map: address, search and place, only for customers, and not without end', 
   assert.equal(google.asked.length, before);
   const other = await logIn('9000000072');
   assert.equal((await call('POST', '/maps/address', point, other.token)).status, 200);
+
+});
+
+/* ---------- Vendor app ---------- */
+
+const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(20)]);
+async function partner(mobile) {
+  await sendOtp(mobile);
+  const login = await call('POST', '/vendor/login', { mobile, code: '1234' });
+  assert.equal(login.status, 200);
+  const { token } = login.body;
+  const upload = async folder => {
+    const response = await fetch(`${base}/vendor/${folder}`, {
+      method: 'POST', headers: { 'content-type': 'image/png', authorization: `Bearer ${token}` }, body: PNG,
+    });
+    assert.equal(response.status, 201);
+    const saved = await response.json();
+    after(() => rmSync(saved.paper ? `private/${saved.paper}` : `uploads${saved.photo.replace('/photos', '')}`));
+    return saved;
+  };
+  const v = {
+    token,
+    first: login.body.state,
+    upload,
+    state: async () => (await call('GET', '/vendor', undefined, token)).body,
+    post: (path, body = {}) => call('POST', `/vendor${path}`, body, token),
+    put: (path, body = {}) => call('PUT', `/vendor${path}`, body, token),
+    del: path => call('DELETE', `/vendor${path}`, undefined, token),
+    step: (id, from, more) => v.post(`/jobs/${id}/step`, { from, ...more }),
+    id: async () => (await db.vendor.findUnique({ where: { mobile } })).id,
+  };
+  return v;
+}
+async function profileOf(v, change) {
+  const { paper } = await v.upload('papers');
+  const papers = { identity: paper, business: paper, ownership: paper, drone: paper, pilot: paper };
+  return {
+    ownerName: 'Ravi', name: 'Ravi Garden Care', kinds: ['service'], address: '4 Market Road', city: 'Indore', pin: '452001',
+    radius: 20, days: ['Mon', 'Tue'], opens: '9 AM', closes: '6 PM', papers, holder: 'Ravi', account: '123456789012',
+    ifsc: 'ABCD0123456', gst: '', ...change,
+  };
+}
+async function decideVendor(a, v, body) {
+  const id = await v.id();
+  const { updatedAt } = await a.get(`/vendors/${id}`);
+  return a.post(`/vendors/${id}/decision`, { updatedAt, ...body });
+}
+async function decideItem(a, id, body = { approve: true }) {
+  const { updatedAt } = await db.vendorItem.findUnique({ where: { id } });
+  return a.post(`/vendor-items/${id}/decision`, { updatedAt, ...body });
+}
+/** A vendor who is approved and online. */
+async function approved(a, mobile, change) {
+  const v = await partner(mobile);
+  const saved = await v.put('/profile', await profileOf(v, change));
+  assert.equal(saved.status, 200, saved.body.message);
+  assert.equal((await decideVendor(a, v, { decision: 'approve', commission: 10 })).status, 200);
+  assert.equal((await v.put('/online', { online: true })).body.online, true);
+  return v;
+}
+async function offer(a, v, kind, body) {
+  const added = await v.post(`/items/${kind}`, body);
+  assert.equal(added.status, 201, added.body.message);
+  const { id } = added.body.items[0];
+  assert.equal((await decideItem(a, id, { approve: true, ...(kind === 'rental' && { km: 4 }) })).status, 200);
+  return id;
+}
+const codeFor = async id => (await db.booking.findUnique({ where: { number: num(id) } })).code;
+const job = (state, id) => state.jobs.find(x => x.id === id);
+
+test('vendor app: register, papers stay private, refuse, approve, suspend', async () => {
+  const a = await boss('v1@example.com');
+  const v = await partner('9200000001');
+  assert.equal(v.first.status, 'registering');
+  assert.equal(v.first.commission, 10);
+  assert.equal((await call('GET', '/vendor')).status, 401);
+  assert.equal((await call('GET', '/me', undefined, v.token)).status, 401);
+  const shopper = await logIn('9200000099');
+  assert.equal((await call('GET', '/vendor', undefined, shopper.token)).status, 401);
+
+  const profile = await profileOf(v, { kinds: ['service', 'drone'] });
+  const { pilot, ...some } = profile.papers;
+  assert.match((await v.put('/profile', { ...profile, papers: some })).body.message, /Drone pilot certificate/);
+  assert.match((await v.put('/profile', { ...profile, papers: { ...some, pilot: '../../etc/passwd' } })).body.message, /again/);
+  assert.match((await v.put('/profile', { ...profile, ifsc: 'ABCDE1234F' })).body.message, /IFSC/);
+  assert.equal((await v.put('/profile', profile)).body.status, 'review');
+  assert.equal((await v.post('/items/service', { baseId: 'x', price: 1 })).status, 403);
+  assert.equal((await v.put('/online', { online: true })).status, 403);
+
+  const other = await partner('9200000002');
+  const open = (path, headers) => fetch(base + path, { headers }).then(r => r.status);
+  assert.equal(await open(`/vendor/papers/${pilot}`, { authorization: `Bearer ${v.token}` }), 200);
+  assert.equal(await open(`/vendor/papers/${pilot}`, { authorization: `Bearer ${other.token}` }), 404);
+  assert.equal(await open(`/vendor/papers/${pilot}`), 401);
+  assert.equal(await open(`/admin/papers/${pilot}`, { cookie: await adminLogin('v1@example.com') }), 200);
+  assert.equal((await fetch(base.replace('/v1', `/photos/${pilot}`))).status, 404);
+
+  const id = await v.id();
+  assert.ok((await a.get('/vendors?state=review')).rows.some(x => x.id === id));
+  assert.equal((await decideVendor(a, v, { decision: 'reject' })).status, 400);
+  await decideVendor(a, v, { decision: 'reject', reason: 'Photo is not clear' });
+  const refused = await v.state();
+  assert.deepEqual([refused.status, refused.reason], ['rejected', 'Photo is not clear']);
+  const { updatedAt } = await a.get(`/vendors/${id}`);
+  await v.put('/profile', profile);
+  assert.equal((await a.post(`/vendors/${id}/decision`, { decision: 'approve', updatedAt })).status, 409);
+  await decideVendor(a, v, { decision: 'approve', commission: 15 });
+  const ok = await v.state();
+  assert.deepEqual([ok.status, ok.commission, ok.unseen], ['approved', 15, 2]);
+  assert.equal((await v.post('/notices/read')).body.unseen, 0);
+
+  // More kinds of work are checked; the old ones go on.
+  const more = (await v.put('/profile', { ...profile, kinds: ['service', 'drone', 'rental'] })).body;
+  assert.deepEqual([more.status, more.checking, more.profile.kinds, more.askedKinds.length], ['approved', true, ['service', 'drone'], 3]);
+  await decideVendor(a, v, { decision: 'approve' });
+  assert.equal((await v.state()).profile.kinds.length, 3);
+  await decideVendor(a, v, { decision: 'suspend', reason: 'Complaints' });
+  assert.equal((await v.state()).status, 'suspended');
+  assert.equal((await call('POST', '/vendor/logout', undefined, v.token)).status, 204);
+  assert.equal((await call('GET', '/vendor', undefined, v.token)).status, 401);
+});
+
+test("vendor app: a service at the vendor's own rate, from approval to payout", async () => {
+  const a = await boss('v2@example.com');
+  const c = await customer('9200000010');
+  const v = await approved(a, '9200000011');
+  const [base] = (await v.state()).choices.service;
+  assert.equal((await v.post('/items/order', {})).status, 400);
+  assert.equal((await v.post('/items/service', { baseId: 'nothing', price: 900 })).status, 409);
+  const id = (await v.post('/items/service', { baseId: base.id, price: 900 })).body.items[0].id;
+  assert.equal((await v.post('/items/service', { baseId: base.id, price: 800 })).status, 409);
+  const shown = async () => (await call('GET', '/catalog')).body.services.find(x => x.id === id);
+  assert.equal(await shown(), undefined);
+  assert.equal((await a.get('/vendor-items?state=pending')).rows.find(x => x.id === id).base.price, base.price);
+  await decideItem(a, id, { approve: false, reason: 'Too high' });
+  assert.equal((await v.state()).items[0].reason, 'Too high');
+  await v.put(`/items/${id}`, { price: 700 });
+  await decideItem(a, id);
+  const sample = (await call('GET', '/catalog')).body.services[0];
+  assert.deepEqual(Object.keys(await shown()).sort(), Object.keys(sample).sort());
+  assert.deepEqual([(await shown()).name, (await shown()).price], [`${base.name} by Ravi Garden Care`, 700]);
+  // A new rate waits; the old one stays.
+  await v.put(`/items/${id}`, { price: 1000 });
+  assert.equal((await shown()).price, 700);
+  await decideItem(a, id);
+  await v.put(`/items/${id}/available`, { available: false });
+  assert.equal(await shown(), undefined);
+  await v.put(`/items/${id}/available`, { available: true });
+
+  const input = { serviceId: id, vendorId: null, when: 'Tomorrow', note: '', total: 1000 };
+  const made = await c.book('service', input);
+  assert.equal(made.status, 201, made.body.message);
+  const b = made.body.id;
+  const request = job(await v.state(), b);
+  assert.deepEqual([request.customer, request.mobile, request.address, request.step], [null, null, 'Indore - 452001', 0]);
+  const taken = job((await v.post(`/jobs/${b}/accept`)).body, b);
+  assert.equal(taken.mobile, '9200000010');
+  assert.equal((await v.post(`/jobs/${b}/accept`)).status, 409);
+  const last = (await import('../dist/bookings/rules.js')).STEPS.service.length - 1;
+  for (let step = 1; step < last - 1; step++) {
+    assert.equal((await v.step(b, step)).status, 201);
+  }
+  assert.ok(!JSON.stringify(await v.state()).includes('completion code is'));
+  const code = await codeFor(b);
+  assert.ok((await c.first()).history.some(e => e.text.includes(code)));
+  const wrong = code === '0000' ? '1111' : '0000';
+  assert.match((await v.step(b, last - 1, { code: wrong })).body.message, /Wrong code/);
+  assert.equal((await v.step(b, last - 1)).status, 400);
+  assert.equal((await v.step(b, last - 1, { code })).status, 201);
+
+  // Nothing to take out until the customer has paid.
+  let money = (await v.state()).money;
+  assert.deepEqual([money.earned, money.waiting, money.available], [900, 900, 0]);
+  await a.post(`/bookings/${num(b)}/payment`, { kind: 'received', amount: 1000, method: 'UPI', note: '' });
+  assert.equal((await v.post('/withdrawals', { amount: 499 })).status, 400);
+  assert.equal((await v.post('/withdrawals', { amount: 901 })).status, 400);
+  const both = await Promise.all([v.post('/withdrawals', { amount: 600 }), v.post('/withdrawals', { amount: 600 })]);
+  assert.deepEqual(both.map(r => r.status).sort(), [201, 400]);
+  money = (await v.state()).money;
+  assert.deepEqual([money.available, money.requested, money.balance], [300, 600, 900]);
+  const vendorId = await v.id();
+  const waiting = async () => (await a.get('/withdrawals?state=pending')).rows.find(w => w.vendorId === vendorId);
+  const first = await waiting();
+  assert.equal(first.account, '123456789012');
+  await a.post(`/withdrawals/${first.id}/decision`, { pay: false, reason: 'Wrong IFSC' });
+  assert.equal((await v.state()).money.available, 900);
+  await v.post('/withdrawals', { amount: 900 });
+  const next = await waiting();
+  const pay = { pay: true, method: 'UPI', reference: 'UTR123' };
+  assert.equal((await a.post(`/withdrawals/${next.id}/decision`, { pay: true, method: 'UPI' })).status, 400);
+  const twice = await Promise.all([1, 2].map(() => a.post(`/withdrawals/${next.id}/decision`, pay)));
+  assert.deepEqual(twice.map(r => r.status).sort(), [200, 409]);
+  const end = await v.state();
+  assert.deepEqual([end.money.balance, end.money.paid, end.withdrawals[0].status, end.withdrawals[0].account], [0, 900, 'paid', '9012']);
+});
+
+test('vendor app: open requests go to the first vendor of the city who accepts', async () => {
+  const a = await boss('v3@example.com');
+  const c = await customer('9200000020');
+  const one = await approved(a, '9200000021', { name: 'One' });
+  const two = await approved(a, '9200000022', { name: 'Two', city: 'indore' });
+  const far = await approved(a, '9200000023', { name: 'Far', city: 'Bhopal' });
+  const base = (await one.state()).choices.service[0];
+  for (const v of [one, two, far]) {
+    await offer(a, v, 'service', { baseId: base.id, price: 500 });
+  }
+  const book = async () =>
+    (await c.book('service', { serviceId: base.id, vendorId: null, when: 'Tomorrow', note: '', total: base.price })).body.id;
+  const b = await book();
+  assert.ok(job(await one.state(), b) && job(await two.state(), b));
+  assert.equal(job(await far.state(), b), undefined);
+  assert.equal((await far.post(`/jobs/${b}/accept`)).status, 409);
+  const both = await Promise.all([one, two].map(v => v.post(`/jobs/${b}/accept`)));
+  assert.deepEqual(both.map(r => r.status).sort(), [201, 409]);
+  const loser = both[0].status === 201 ? two : one;
+  assert.equal(job(await loser.state(), b), undefined);
+  assert.equal((await loser.step(b, 1)).status, 404);
+
+  const second = await book();
+  await one.post(`/jobs/${second}/reject`, { reason: 'Too far away' });
+  assert.equal(job(await one.state(), second), undefined);
+  assert.equal((await one.post(`/jobs/${second}/accept`)).status, 409);
+  assert.ok(job(await two.state(), second));
+  await two.put('/online', { online: false });
+  assert.equal(job(await two.state(), second), undefined);
+});
+
+test('vendor app: own products, stock, cash and what the vendor owes', async () => {
+  const a = await boss('v4@example.com');
+  const c = await customer('9200000030');
+  const v = await approved(a, '9200000031', { name: 'Seed Shop', kinds: ['order'] });
+  const { photo } = await v.upload('photos');
+  const product = { name: 'Neem Cake', group: 'Fertilizer', photo, note: '5 kg', price: 1000, mrp: 1200, stock: 3, about: 'For roots.' };
+  assert.match((await v.post('/items/order', { ...product, mrp: 10 })).body.message, /MRP/);
+  const id = await offer(a, v, 'order', product);
+  const shown = async () => (await call('GET', '/catalog')).body.products.find(x => x.id === id);
+  const sample = (await call('GET', '/catalog')).body.products.find(x => x.id === 'snake');
+  assert.equal(sample.seller, undefined);
+  const { seller, ...rest } = await shown();
+  assert.deepEqual(Object.keys(rest).sort(), Object.keys(sample).sort());
+  assert.deepEqual(seller, { id: await v.id(), name: 'Seed Shop' });
+  assert.match(rest.about, /^For roots\. Sold by Seed Shop\.$/);
+  const order = n => ({ items: { [id]: n }, payment: 'Cash', total: n * 1000 });
+  assert.match((await c.book('order', { ...order(1), items: { [id]: 1, snake: 1 } })).body.message, /one seller/);
+  assert.match((await c.book('order', order(4))).body.message, /Only 3/);
+  const first = await c.book('order', order(2));
+  assert.equal(first.status, 201, first.body.message);
+  const c2 = await customer('9200000032');
+  const race = await Promise.all([c.book('order', order(1)), c2.book('order', order(1))]);
+  assert.deepEqual(race.map(r => r.status).sort(), [201, 409]);
+  assert.equal((await shown()).soldOut, true);
+  // A rejected order puts its piece back.
+  const second = race.find(r => r.status === 201).body.id;
+  const buyer = race[0].status === 201 ? c : c2;
+  const seen = async () => (await call('GET', '/bookings', undefined, buyer.token)).body.bookings.find(x => x.id === second);
+  assert.equal((await seen()).cancelReason, undefined);
+  await v.post(`/jobs/${second}/reject`, { reason: 'Not available' });
+  assert.equal((await seen()).cancelReason, 'Seed Shop cannot do it: Not available');
+  assert.equal((await v.state()).items[0].stock, 1);
+  assert.equal((await shown()).soldOut, false);
+  await v.put(`/items/${id}`, { ...product, stock: 8 });
+  const now = (await v.state()).items[0];
+  assert.deepEqual([now.stock, now.status], [8, 'approved']);
+
+  const b = first.body.id;
+  assert.equal(job(await v.state(), b).toCollect, 2000);
+  await v.post(`/jobs/${b}/accept`);
+  let from = 1;
+  while (!(await codeFor(b))) {
+    assert.equal((await v.step(b, from++)).status, 201);
+  }
+  for (let i = 0; i < 5; i++) {
+    await v.step(b, from, { code: (await codeFor(b)) === '0000' ? '1111' : '0000' });
+  }
+  assert.equal((await v.step(b, from, { code: await codeFor(b) })).status, 429);
+  await db.booking.update({ where: { number: num(b) }, data: { codeTries: 0 } });
+  assert.equal((await v.step(b, from, { code: await codeFor(b) })).status, 201);
+  // The vendor has the cash, so the commission is owed.
+  assert.equal((await v.state()).money.balance, -200);
+  const path = `/vendors/${await v.id()}/payin`;
+  assert.equal((await a.post(path, { amount: 201, method: 'UPI', note: '' })).status, 400);
+  assert.equal((await a.post(path, { amount: 200, method: 'UPI', note: '' })).status, 201);
+  assert.equal((await v.state()).money.balance, 0);
+  await decideVendor(a, v, { decision: 'suspend', reason: 'Test' });
+  assert.equal(await shown(), undefined);
+  assert.equal((await c.book('order', order(1))).status, 409);
+});
+
+test('vendor app: own machine with damage, and drone spraying with a photo', async () => {
+  const a = await boss('v5@example.com');
+  const c = await customer('9200000040');
+  const v = await approved(a, '9200000041', { name: 'Farm Tools', kinds: ['rental', 'drone'] });
+  const { photo } = await v.upload('photos');
+  const machine = {
+    name: 'Red Tiller', group: 'Tillers', photo, rateHour: 100, rateDay: 800, rateWeek: 5000, rateMonth: 18000, minHours: 2,
+    driver: 0, delivery: 0, deposit: 1000, specs: ['7 HP'],
+  };
+  const id = await offer(a, v, 'rental', machine);
+  const catalog = (await call('GET', '/catalog')).body;
+  const shown = catalog.machines.find(x => x.id === id);
+  assert.deepEqual([shown.owner, shown.km, shown.rates.Day], ['Farm Tools', 4, 800]);
+  const made = await c.book('rental', { machineId: id, unit: 'Day', count: 1, driver: false, delivery: false, when: 'Tomorrow', total: 1800 });
+  assert.equal(made.status, 201, made.body.message);
+  const b = made.body.id;
+  await a.post(`/bookings/${num(b)}/payment`, { kind: 'received', amount: 1800, method: 'UPI', note: '' });
+  await v.post(`/jobs/${b}/accept`);
+  assert.equal((await v.del(`/items/${id}`)).status, 409);
+  await v.step(b, 1);
+  const damage = { amount: 300, text: 'Broken blade' };
+  assert.match((await v.step(b, 2, { damage })).body.message, /photo/);
+  await v.put(`/jobs/${b}/photos`, { photos: [photo] });
+  const back = await v.step(b, 2, { damage });
+  assert.equal(back.status, 201, back.body.message);
+  assert.deepEqual([job(back.body, b).deposit, job(back.body, b).total], [700, 1800]);
+  assert.match((await v.step(b, 3)).body.message, /return the deposit of ₹700/);
+  await a.post(`/bookings/${num(b)}/payment`, { kind: 'refund', amount: 700, method: 'UPI', note: '' });
+  assert.equal((await v.step(b, 3)).status, 201);
+  assert.equal((await v.state()).money.available, 990);
+  assert.equal((await v.del(`/items/${id}`)).status, 200);
+  assert.ok(!(await call('GET', '/catalog')).body.machines.some(x => x.id === id));
+
+  const spray = (await v.state()).choices.drone[0];
+  const own = await offer(a, v, 'drone', { baseId: spray.id, price: 400 });
+  const flight = await c.book('drone', {
+    sprayId: own, crop: catalog.settings.crops[0], area: 2, unit: 'Acre', when: 'Tomorrow', total: 800,
+  });
+  assert.equal(flight.status, 201, flight.body.message);
+  const d = flight.body.id;
+  await v.post(`/jobs/${d}/accept`);
+  let from = 1;
+  while (!(await codeFor(d))) {
+    assert.equal((await v.step(d, from++)).status, 201);
+  }
+  const code = await codeFor(d);
+  assert.match((await v.step(d, from, { code })).body.message, /photo/);
+  await v.put(`/jobs/${d}/photos`, { photos: [photo] });
+  assert.equal((await v.step(d, from, { code })).status, 201);
 });

@@ -79,6 +79,27 @@ The map in the app finds addresses through this server (`/v1/maps/...`), which a
 Geocoding API and Places API (New), and only for the server's IP addresses. The key in the app
 (`app/android/maps.properties`) only draws the map: allow it nothing but Maps SDK for Android.
 
+## Vendors
+
+The vendor app is in `../vendor-app`. Its calls are under `/v1/vendor`; each one answers with everything
+the app shows. They need the token of `POST /v1/vendor/login`, which takes the OTP of `POST /v1/auth/otp`.
+
+- A vendor registers with papers and a bank account; an admin approves or refuses it in Vendors.
+- Services and drone rates come from the admin. A vendor chooses one and sets an own rate. Products and
+  machines are the vendor's own. All of it, and every later change, waits in Vendor approvals; until then
+  customers see what was approved before. Only the stock counts at once.
+- In the customer app a vendor's rate is a service of its own, "Lawn mowing by Green Care". A booking of it
+  goes to that vendor. Bookings at the admin's price are offered to the online vendors of the same city
+  who offer it; the first who accepts gets it.
+- An order has products of one seller only, because each seller has an own bill and payout.
+- The customer finds a completion code in Updates. The vendor needs it to finish a service, order or spraying.
+- Each vendor has a commission. What is left is paid out after the customer has paid: the vendor asks, an
+  admin sends the money from the bank and writes the transaction number in Payouts. No money is sent by
+  the server. For cash jobs the vendor owes the commission.
+
+Papers of vendors are in `private/`, which only admins and that vendor can open. Back it up like `uploads/`,
+and never serve that folder.
+
 ## Change the database
 
 Edit `prisma/schema.prisma`, then run `npx prisma migrate dev --name what-changed`.
@@ -108,5 +129,5 @@ To update it: `npm run build` and `npm run admin:build` here, copy `dist` and
 `../frontend/dist` over, run `npm ci --omit=dev --ignore-scripts` there if the packages
 changed, then `systemctl restart agrodwar`. Run new migrations first, with `npm run neon -- migrate`.
 
-Only the admin calls are open to the internet. Customers cannot log in there until an SMS
-gateway is added in `src/auth/sms.service.ts`.
+Only the admin calls are open to the internet. Customers and vendors cannot log in there until an SMS
+gateway is added in `src/auth/sms.service.ts`. Then open `/v1/` in the nginx site too.

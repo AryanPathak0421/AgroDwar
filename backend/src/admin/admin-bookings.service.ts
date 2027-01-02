@@ -1,11 +1,13 @@
+import { randomInt } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ACCEPTED, freeMachine, RETURNED, takeMachine } from '../bookings/machines.js';
 import {
-  codeOf, DEPOSIT, isDone, isOpen, KINDS, type Line, QUOTED, type Quote, statusOf, STEPS, stepsOf, sumOf, vendorKind,
+  CODE_AT, CODED, codeOf, DEPOSIT, isDone, isOpen, KINDS, type Line, QUOTED, type Quote, statusOf, STEPS, stepsOf, sumOf, vendorKind,
   VISITS_RUNNING,
 } from '../bookings/rules.js';
 import type { Booking, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
+import { returnStock, tell } from '../vendor/rules.js';
 import type {
   AssignDto, BookingsDto, CancelDto, ChargeDto, PaymentDto, QuoteDto, StepDto, VisitDto,
 } from './admin.dto.js';
@@ -14,7 +16,9 @@ export const PAGE = 50;
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 const total = (list: { kind: string; amount: number }[], kind: string) =>
   list.reduce((sum, p) => sum + (p.kind === kind ? p.amount : 0), 0);
-const conflict = () => new ConflictException('This booking has changed meanwhile. Please look at it again');
+export const conflict = () => new ConflictException('This booking has changed meanwhile. Please look at it again');
+
+type Work = (tx: Prisma.TransactionClient, b: Booking) => Promise<unknown>;
 
 @Injectable()
 export class AdminBookingsService {
@@ -115,26 +119,41 @@ export class AdminBookingsService {
 
   step(number: number, { from }: StepDto) {
     return this.change(number, async (tx, b) => {
-      const next = this.next(b);
-      if (b.step !== from || next === null) {
+      if (b.step !== from) {
         throw conflict();
       }
-      const done = next === stepsOf(b.kind).length - 1;
-      if (b.kind === 'rental') {
-        if (next === ACCEPTED) {
-          await takeMachine(tx, b);
-        } else if (next === RETURNED) {
-          await freeMachine(tx, b);
-        } else if (done) {
-          const payments = await tx.payment.findMany({ where: { bookingNumber: number } });
-          const back = total(payments, 'received') - total(payments, 'refund') - (b.total - b.deposit);
-          if (back > 0) {
-            throw new BadRequestException(`Return ${rupees(back)} to the customer first and record it below`);
-          }
+      await this.advance(tx, b);
+    });
+  }
+
+  /** One step further, with everything that belongs to it. `data` is saved along with it. */
+  async advance(tx: Prisma.TransactionClient, b: Booking, data: Prisma.BookingUpdateInput = {}) {
+    const { number } = b;
+    const next = this.next(b);
+    if (next === null) {
+      throw conflict();
+    }
+    const done = next === stepsOf(b.kind).length - 1;
+    if (b.kind === 'rental') {
+      if (next === ACCEPTED) {
+        await takeMachine(tx, b);
+      } else if (next === RETURNED) {
+        await freeMachine(tx, b);
+      } else if (done) {
+        const payments = await tx.payment.findMany({ where: { bookingNumber: number } });
+        const back = total(payments, 'received') - total(payments, 'refund') - (b.total - b.deposit);
+        if (back > 0) {
+          throw new BadRequestException(`Return ${rupees(back)} to the customer first and record it below`);
         }
       }
-      await this.save(tx, b, { step: next, doneAt: done ? new Date() : null }, stepsOf(b.kind)[next]);
-    });
+    }
+    await this.save(tx, b, { ...data, step: next, doneAt: done ? new Date() : null }, stepsOf(b.kind)[next]);
+    if (next === CODE_AT && CODED.includes(b.kind) && b.vendorId && !b.code) {
+      const code = String(randomInt(10_000)).padStart(4, '0');
+      await this.save(
+        tx, b, { code }, `Your completion code is ${code}. Tell it to the vendor only when everything is done`,
+      );
+    }
   }
 
   assign(number: number, { vendorId }: AssignDto) {
@@ -160,19 +179,20 @@ export class AdminBookingsService {
         { vendor: { connect: { id: vendor.id } }, vendorName: vendor.name, commission: vendor.commission },
         `${vendor.name} will take care of this`,
       );
+      await tell(tx, vendor.id, `New job from the office: ${b.title}`, number);
     });
   }
 
-  visit(number: number, { text }: VisitDto) {
+  visit(number: number, { text }: VisitDto, vendorId?: string) {
     return this.change(number, async (tx, b) => {
       if (!this.canVisit(b, await tx.visit.count({ where: { bookingNumber: number } }))) {
         throw conflict();
       }
       await this.save(tx, b, { visits: { create: { text } } }, `Visit report: ${text}`);
-    });
+    }, vendorId);
   }
 
-  quote(number: number, { bill, note }: QuoteDto) {
+  quote(number: number, { bill, note }: QuoteDto, vendorId?: string) {
     return this.change(number, async (tx, b) => {
       if (!this.canQuote(b)) {
         throw conflict();
@@ -184,7 +204,7 @@ export class AdminBookingsService {
         { step: QUOTED, bill: lines, total: sumOf(lines), quote: { version, status: 'sent', bill: lines, note } },
         version > 1 ? 'New quotation' : 'Quotation shared',
       );
-    });
+    }, vendorId);
   }
 
   cancel(number: number, { reason }: CancelDto) {
@@ -193,36 +213,49 @@ export class AdminBookingsService {
         throw conflict();
       }
       await this.save(tx, b, { cancelled: true }, `Cancelled: ${reason}`);
-      await freeMachine(tx, b);
+      await this.release(tx, b);
+      if (b.vendorId) {
+        await tell(tx, b.vendorId, `${codeOf(number)} was cancelled by the office: ${reason}`, number);
+      }
     });
+  }
+  /** What a cancelled booking held can be booked again. */
+  async release(tx: Prisma.TransactionClient, b: Booking) {
+    await freeMachine(tx, b);
+    await returnStock(tx, b);
   }
 
   /** Damage, extra days and the like: kept from the deposit, or asked for on top. */
-  charge(number: number, { reason, amount, note, from }: ChargeDto) {
+  charge(number: number, dto: ChargeDto) {
     return this.change(number, async (tx, b) => {
-      if (!this.canCharge(b)) {
-        throw conflict();
-      }
-      const kept = from === 'deposit';
-      if (kept && amount > b.deposit) {
-        throw new BadRequestException(`Only ${rupees(b.deposit)} of the deposit is left. Add the rest to the bill`);
-      }
-      if (kept && (await tx.payment.count({ where: { bookingNumber: number, kind: 'refund' } }))) {
-        throw new BadRequestException('Money was already returned to the customer. Add this to the bill');
-      }
-      const deposit = kept ? b.deposit - amount : b.deposit;
-      const label = note ? `${reason}: ${note}` : reason;
-      const bill = [
-        ...(b.bill as Line[]).filter(line => line.label !== DEPOSIT),
-        { label, amount },
-        ...(deposit ? [{ label: DEPOSIT, amount: deposit }] : []),
-      ];
-      await this.save(
-        tx, b,
-        { bill, deposit, total: sumOf(bill) },
-        `${label}, ${rupees(amount)} ${kept ? 'taken from the deposit' : 'added to the bill'}`,
-      );
+      await this.addCharge(tx, b, dto);
     });
+  }
+  async addCharge(tx: Prisma.TransactionClient, b: Booking, { reason, amount, note, from }: ChargeDto) {
+    const { number } = b;
+    if (!this.canCharge(b)) {
+      throw conflict();
+    }
+    const kept = from === 'deposit';
+    if (kept && amount > b.deposit) {
+      throw new BadRequestException(`Only ${rupees(b.deposit)} of the deposit is left. Add the rest to the bill`);
+    }
+    if (kept && (await tx.payment.count({ where: { bookingNumber: number, kind: 'refund' } }))) {
+      throw new BadRequestException('Money was already returned to the customer. Add this to the bill');
+    }
+    const deposit = kept ? b.deposit - amount : b.deposit;
+    const label = note ? `${reason}: ${note}` : reason;
+    const bill = [
+      ...(b.bill as Line[]).filter(line => line.label !== DEPOSIT),
+      { label, amount },
+      ...(deposit ? [{ label: DEPOSIT, amount: deposit }] : []),
+    ];
+    await this.save(
+      tx, b,
+      { bill, deposit, total: sumOf(bill) },
+      `${label}, ${rupees(amount)} ${kept ? 'taken from the deposit' : 'added to the bill'}`,
+    );
+    return { deposit, total: sumOf(bill) };
   }
 
   /** Writes down money that has already been moved; it moves none itself. */
@@ -259,25 +292,26 @@ export class AdminBookingsService {
     return b.kind === 'amc' && isOpen(b) && b.step === VISITS_RUNNING && visits < (b.visitsTotal ?? 0);
   }
 
-  private save(tx: Prisma.TransactionClient, b: Booking, data: Prisma.BookingUpdateInput, text: string) {
+  save(tx: Prisma.TransactionClient, b: Booking, data: Prisma.BookingUpdateInput, text: string) {
     return tx.booking.update({
       where: { number: b.number },
       data: { ...data, events: { create: { text } } },
     });
   }
 
-  private async change(
-    number: number,
-    work: (tx: Prisma.TransactionClient, b: Booking) => Promise<unknown>,
-  ) {
+  private async change(number: number, work: Work, vendorId?: string) {
+    await this.locked(number, work, vendorId);
+    return this.one(number);
+  }
+  /** One at a time per booking. With `vendorId` only a booking of that vendor. */
+  async locked(number: number, work: Work, vendorId?: string) {
     await this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT 1 FROM "Booking" WHERE number = ${number} FOR UPDATE`;
       const booking = await tx.booking.findUnique({ where: { number } });
-      if (!booking) {
+      if (!booking || (vendorId && booking.vendorId !== vendorId)) {
         throw new NotFoundException('This booking was not found');
       }
       await work(tx, booking);
     });
-    return this.one(number);
   }
 }

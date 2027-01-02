@@ -7,6 +7,8 @@ import { AdminCatalogService } from './admin/admin-catalog.service.js';
 import { AdminOverviewService } from './admin/admin-overview.service.js';
 import { AdminSubscriptionsService } from './admin/admin-subscriptions.service.js';
 import { AdminController, AdminLoginController } from './admin/admin.controller.js';
+import { AdminVendorsController } from './admin/admin-vendors.controller.js';
+import { AdminVendorsService } from './admin/admin-vendors.service.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { AuthService } from './auth/auth.service.js';
@@ -23,6 +25,10 @@ import { MeService } from './me/me.service.js';
 import { PaymentsController } from './payments/payments.controller.js';
 import { PaymentsService } from './payments/payments.service.js';
 import { PrismaService } from './prisma.service.js';
+import { VendorAuthService } from './vendor/vendor-auth.service.js';
+import { VendorJobsService } from './vendor/vendor-jobs.service.js';
+import { VendorController, VendorLoginController } from './vendor/vendor.controller.js';
+import { VendorService } from './vendor/vendor.service.js';
 
 @Module({
   imports: [
@@ -41,6 +47,9 @@ import { PrismaService } from './prisma.service.js';
     CatalogController,
     AdminLoginController,
     AdminController,
+    AdminVendorsController,
+    VendorLoginController,
+    VendorController,
   ],
   providers: [
     PrismaService,
@@ -56,6 +65,10 @@ import { PrismaService } from './prisma.service.js';
     AdminBookingsService,
     AdminOverviewService,
     AdminSubscriptionsService,
+    AdminVendorsService,
+    VendorAuthService,
+    VendorJobsService,
+    VendorService,
     // In this order: the request limit comes before the login check.
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },

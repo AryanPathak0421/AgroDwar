@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { codeOf, isDone, isOpen, KINDS, statusOf, STEPS, today } from '../bookings/rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
+import { done, lockVendor, share, vendorMoney } from '../vendor/money.js';
+import { asksAgain, tell, whereStatus } from '../vendor/rules.js';
 import { PAGE } from './admin-bookings.service.js';
 import { standing } from './admin-subscriptions.service.js';
 import type { CustomersDto, PageDto, PayoutDto, PeriodDto, ReplyDto, RequestsDto, SettingsDto, TrendsDto } from './admin.dto.js';
@@ -9,15 +11,6 @@ import type { CustomersDto, PageDto, PayoutDto, PeriodDto, ReplyDto, RequestsDto
 const DAY = 24 * 3600 * 1000;
 const short = { select: { id: true, name: true } } as const;
 const who = { select: { name: true, mobile: true } } as const;
-/** Not cancelled and at the last step. */
-const done: Prisma.BookingWhereInput = {
-  cancelled: false,
-  OR: KINDS.map(kind => ({ kind, step: STEPS[kind].length - 1 })),
-};
-/** What the vendor gets of a finished booking: without the deposit and the commission. */
-const share = (b: { total: number; deposit: number; commission: number }) =>
-  Math.round(((b.total - b.deposit) * (100 - b.commission)) / 100);
-
 /** The day in India of a moment, such as "2027-01-31". */
 const dayOf = (at: Date) => new Date(at.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 /** Names and pieces of an order. A deleted product has only the name that is in the booking. */
@@ -41,26 +34,28 @@ export class AdminOverviewService {
   async dashboard() {
     const db = this.prisma;
     const since = (days: number) => ({ gte: new Date(Date.now() - days * DAY) });
-    const items = (table: { count(args?: object): Promise<number> }) =>
+    const shown = (table: { count(args?: object): Promise<number> }) =>
       Promise.all([
         table.count({ where: { active: true } }),
         table.count({ where: { active: false } }),
       ]).then(([shown, hidden]) => ({ shown, hidden }));
     const [
-      customers, newCustomers, products, services, machines, soldOut, booked, open, waiting, vendors, money, terms,
+      customers, newCustomers, products, services, machines, soldOut, booked, open, waiting, vendors, money, terms, items, payouts,
     ] = await Promise.all([
       db.user.count(),
       db.user.count({ where: { createdAt: since(7) } }),
-      items(db.product as never),
-      items(db.service as never),
-      items(db.machine as never),
+      shown(db.product as never),
+      shown(db.service as never),
+      shown(db.machine as never),
       db.product.findMany({ where: { active: true, soldOut: true }, orderBy: { name: 'asc' }, ...short }),
       db.machine.findMany({ where: { active: true, available: false }, orderBy: { name: 'asc' }, ...short }),
       db.booking.groupBy({ by: ['kind', 'step'], where: { cancelled: false }, _count: true }),
       db.supportRequest.count({ where: { reply: null } }),
-      db.vendor.count({ where: { active: false } }),
+      db.vendor.count({ where: { OR: [whereStatus.review, asksAgain] } }),
       db.payment.groupBy({ by: ['kind'], where: { at: since(30) }, _sum: { amount: true } }),
       db.subscription.findMany({ where: { cancelledOn: null, endsOn: { gte: today() } } }),
+      db.vendorItem.count({ where: { status: 'pending' } }),
+      db.withdrawal.count({ where: { status: 'pending' } }),
     ]);
     const bookings = Object.fromEntries(
       KINDS.map(kind => {
@@ -75,7 +70,7 @@ export class AdminOverviewService {
     const ending = states.filter(s => s === 'ending').length;
     return {
       subscriptions: { active: states.filter(s => s === 'active').length + ending, ending },
-      customers, newCustomers, products, services, machines, soldOut, booked, bookings, waiting, vendors,
+      customers, newCustomers, products, services, machines, soldOut, booked, bookings, waiting, vendors, vendorItems: items, payouts,
       received: sum('received'),
       refunded: sum('refund'),
     };
@@ -172,7 +167,7 @@ export class AdminOverviewService {
         include: { vendor: short, booking: { select: { title: true, user: who } } },
       }),
       this.prisma.payment.groupBy({ by: ['kind'], _sum: { amount: true } }),
-      this.vendorMoney(this.prisma),
+      vendorMoney(this.prisma),
       this.prisma.booking.findMany({
         where: { OR: [done, { cancelled: true, payments: { some: {} } }] },
         select: { cancelled: true, total: true, payments: { select: { kind: true, amount: true } } },
@@ -209,31 +204,14 @@ export class AdminOverviewService {
   /** Writes down a payment to a vendor that was already made. */
   payout({ vendorId, amount, method, note }: PayoutDto, by: string) {
     return this.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT 1 FROM "Vendor" WHERE id = ${vendorId} FOR UPDATE`;
-      const vendor = (await this.vendorMoney(tx)).find(v => v.id === vendorId);
+      await lockVendor(tx, vendorId);
+      const [vendor] = await vendorMoney(tx, vendorId);
       if (!vendor || amount > vendor.due) {
         throw new BadRequestException('This is more than the vendor should get');
       }
       await tx.payment.create({ data: { kind: 'payout', amount, method, note, by, vendorId } });
+      await tell(tx, vendorId, `₹${amount.toLocaleString('en-IN')} was paid to you by ${method}`);
       return { ok: true };
-    });
-  }
-
-  private async vendorMoney(db: Prisma.TransactionClient) {
-    const vendors = await db.vendor.findMany({
-      where: { OR: [{ bookings: { some: done } }, { payments: { some: { kind: 'payout' } } }] },
-      orderBy: { name: 'asc' },
-      select: {
-        id: true,
-        name: true,
-        bookings: { where: done, select: { total: true, deposit: true, commission: true } },
-        payments: { where: { kind: 'payout' }, select: { amount: true } },
-      },
-    });
-    return vendors.map(v => {
-      const earned = v.bookings.reduce((sum, b) => sum + share(b), 0);
-      const paid = v.payments.reduce((sum, p) => sum + p.amount, 0);
-      return { id: v.id, name: v.name, jobs: v.bookings.length, earned, paid, due: earned - paid };
     });
   }
 
@@ -367,7 +345,9 @@ export class AdminOverviewService {
   settings() {
     return this.prisma.settings.findUniqueOrThrow({ where: { id: 1 } });
   }
-  saveSettings({ deliveryFee, freeFrom, crops }: SettingsDto) {
-    return this.prisma.settings.update({ where: { id: 1 }, data: { deliveryFee, freeFrom, crops } });
+  saveSettings({ deliveryFee, freeFrom, crops, vendorCommission, minWithdrawal }: SettingsDto) {
+    return this.prisma.settings.update({
+      where: { id: 1 }, data: { deliveryFee, freeFrom, crops, vendorCommission, minWithdrawal },
+    });
   }
 }

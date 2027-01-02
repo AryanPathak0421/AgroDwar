@@ -4,9 +4,9 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
-import { UPLOADS } from './admin/admin-catalog.service.js';
 import { AppModule } from './app.module.js';
 import { config } from './config.js';
+import { UPLOADS } from './photos.js';
 import { pipe } from './validation.js';
 
 export async function createApp(logger?: LogLevel[]) {

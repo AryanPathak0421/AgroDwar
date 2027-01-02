@@ -15,4 +15,4 @@ echo "OTP_TESTERS=$numbers" >> "$env.new"
 mv "$env.new" "$env"
 systemctl restart agrodwar
 sleep 3
-systemctl is-active --quiet agrodwar && echo "SAVED. These numbers can log in now."
+systemctl is-active --quiet agrodwar && echo "SAVED. These numbers can log in now with the OTP 1234. Use only numbers of the team."

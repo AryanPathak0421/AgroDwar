@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
 import {
   BadRequestException,
   ConflictException,
@@ -10,6 +9,7 @@ import {
 import { RETURNED } from '../bookings/machines.js';
 import { codeOf, stepsOf } from '../bookings/rules.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { storePhoto, UPLOADS } from '../photos.js';
 import { PrismaService } from '../prisma.service.js';
 import { check } from '../validation.js';
 import {
@@ -17,22 +17,7 @@ import {
   VendorPlanDto,
 } from './admin.dto.js';
 
-export const UPLOADS = 'uploads';
 const inOrder = [{ position: 'asc' as const }, { id: 'asc' as const }];
-
-/** Trusts the bytes, not the name or type that was sent. */
-function kindOf(photo: Buffer) {
-  if (photo.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
-    return 'jpg';
-  }
-  if (photo.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
-    return 'png';
-  }
-  if (photo.toString('latin1', 0, 4) === 'RIFF' && photo.toString('latin1', 8, 12) === 'WEBP') {
-    return 'webp';
-  }
-  throw new BadRequestException('Choose a JPG, PNG or WebP photo');
-}
 
 /** The lists of the panel, with their table and what a row must look like. */
 const lists = {
@@ -99,6 +84,9 @@ export class AdminCatalogService {
       throw new ConflictException('Someone changed this item meanwhile. Please open it again');
     }
     if (list === 'vendors') {
+      if (data.active) {
+        await this.prisma.vendor.updateMany({ where: { id, approvedAt: null }, data: { approvedAt: new Date() } });
+      }
       await this.prisma.machine.updateMany({
         where: { vendorId: id, owner: { not: data.name } },
         data: { owner: data.name },
@@ -124,6 +112,8 @@ export class AdminCatalogService {
     if (count === 0) {
       throw new NotFoundException('This item was not found');
     }
+    // If a vendor added it, it is gone there too.
+    await this.prisma.vendorItem.deleteMany({ where: { id } });
   }
 
   /** By machine: rentals so far, what came in without deposits, and who has it now. */
@@ -149,13 +139,7 @@ export class AdminCatalogService {
   }
 
   async savePhoto(photo: unknown) {
-    if (!Buffer.isBuffer(photo)) {
-      throw new BadRequestException('Choose a JPG, PNG or WebP photo');
-    }
-    const name = `${randomBytes(12).toString('hex')}.${kindOf(photo)}`;
-    await mkdir(UPLOADS, { recursive: true });
-    await writeFile(`${UPLOADS}/${name}`, photo);
-    return { photo: `/photos/${name}` };
+    return { photo: `/photos/${await storePhoto(photo, UPLOADS)}` };
   }
 
   private known(list: string): List {

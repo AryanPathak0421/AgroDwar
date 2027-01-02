@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { today } from '../bookings/rules.js';
 import { config } from '../config.js';
 import { PrismaService } from '../prisma.service.js';
+import { serviceOffers, sprayOffers } from '../vendor/offers.js';
 
 const asc = 'asc' as const;
 const inOrder = { where: { active: true }, orderBy: [{ position: asc }, { id: asc }] };
@@ -14,11 +15,24 @@ export class CatalogService {
   /** Everything the app shows that does not depend on the customer. */
   async get() {
     const db = this.prisma;
-    const [services, products, machines, plans, sprays, coupons, vendors, banners, faqs, notices, settings] =
+    const withOwn = <T extends object>(own: { item: T }[]) =>
+      own.map(({ item }) =>
+        Object.fromEntries(Object.entries(item).filter(([key]) => !Object.hasOwn(hidden, key))));
+    const [services, products, machines, plans, sprays, coupons, vendors, banners, faqs, notices, settings, ownServices, ownSprays] =
       await Promise.all([
         db.service.findMany({ ...inOrder, omit: hidden }),
-        db.product.findMany({ ...inOrder, omit: hidden }),
-        db.machine.findMany({ ...inOrder, omit: { ...hidden, vendorId: true, checked: true } }),
+        db.product.findMany({
+          where: { active: true, OR: [{ vendorId: null }, { vendor: { active: true } }] },
+          orderBy: inOrder.orderBy,
+          omit: { ...hidden, vendorId: true, stock: true },
+          include: { vendor: { select: { name: true } } },
+        }),
+        db.machine.findMany({
+          ...inOrder,
+          // A suspended vendor's machines are not shown either.
+          where: { active: true, OR: [{ vendorId: null }, { vendor: { active: true } }] },
+          omit: { ...hidden, vendorId: true, checked: true },
+        }),
         db.plan.findMany({ ...inOrder, omit: hidden }),
         db.spray.findMany({ ...inOrder, omit: hidden }),
         db.coupon.findMany({
@@ -40,16 +54,20 @@ export class CatalogService {
           where: { id: 1 },
           select: { deliveryFee: true, freeFrom: true, crops: true },
         }),
+        serviceOffers(db),
+        sprayOffers(db),
       ]);
     return {
-      services,
-      products,
+      // Own rates of vendors come after the admin's, as services of their own.
+      services: [...services, ...withOwn(ownServices)],
+      products: products.map(({ vendor, ...product }) =>
+        vendor ? { ...product, about: `${product.about} Sold by ${vendor.name}.` } : product),
       machines: machines.map(({ rateHour, rateDay, rateWeek, rateMonth, ...machine }) => ({
         ...machine,
         rates: { Hour: rateHour, Day: rateDay, Week: rateWeek, Month: rateMonth },
       })),
       plans,
-      sprays,
+      sprays: [...sprays, ...withOwn(ownSprays)],
       coupons,
       vendors,
       banners,

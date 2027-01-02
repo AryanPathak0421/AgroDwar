@@ -3,7 +3,7 @@ import { api, VendorMoney } from './api';
 import BookingDialog from './BookingDialog';
 import { Dialog, MoneyForm, PageProps, rupees, timeOf, usePages } from './common';
 
-const names = { received: 'Received', refund: 'Returned to customer', payout: 'Paid to vendor', subscription: 'Subscription of vendor' };
+const names = { received: 'Received', refund: 'Returned to customer', payout: 'Paid to vendor', payin: 'Received from vendor', subscription: 'Subscription of vendor' };
 
 export default function Payments({ onLoggedOut }: PageProps) {
   const { data, busy, more, problem, reload } = usePages(api.payments, x => x.id, onLoggedOut);
@@ -39,7 +39,7 @@ export default function Payments({ onLoggedOut }: PageProps) {
                     <td data-label="Finished" className="number">{v.jobs}</td>
                     <td data-label="Earned after commission" className="number">{rupees(v.earned)}</td>
                     <td data-label="Paid" className="number">{rupees(v.paid)}</td>
-                    <td data-label="To pay" className="number"><strong>{rupees(v.due)}</strong></td>
+                    <td data-label="To pay" className="number"><strong>{v.due < 0 ? `Owes ${rupees(-v.due)}` : rupees(v.due)}</strong></td>
                     <td className="edit">{v.due > 0 && <button className="outline" aria-label={`Record payout to ${v.name}`} onClick={() => setVendor(v)}>Record payout</button>}</td>
                   </tr>
                 ))}
@@ -61,7 +61,7 @@ export default function Payments({ onLoggedOut }: PageProps) {
                     </td>
                     <td data-label="Method">{p.method}{p.note && <small>{p.note}</small>}</td>
                     <td data-label="Written by">{p.by}</td>
-                    <td data-label="Amount" className="number">{p.kind === 'received' || p.kind === 'subscription' ? '' : '− '}{rupees(p.amount)}</td>
+                    <td data-label="Amount" className="number">{['received', 'payin', 'subscription'].includes(p.kind) ? '' : '− '}{rupees(p.amount)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -7,7 +7,8 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { config } from '../config.js';
+import { config, TESTER_CODE } from '../config.js';
+import type { OtpCode, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
 import { MeService } from '../me/me.service.js';
 import { SmsService } from './sms.service.js';
@@ -18,11 +19,12 @@ const CODE_LIFE = 5 * 60 * SECOND;
 const RESEND_AFTER = 30 * SECOND;
 const CODES_PER_HOUR = 5;
 const TRIES_PER_CODE = 5;
-const SESSION_LIFE = 90 * 24 * HOUR;
+export const SESSION_LIFE = 90 * 24 * HOUR;
 
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 const hashCode = (mobile: string, code: string) =>
   createHmac('sha256', config.otpSecret).update(`${mobile}:${code}`).digest('hex');
+const usable = () => ({ usedAt: null, expiresAt: { gt: new Date() } });
 const tooMany = (message: string) => new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
 
 @Injectable()
@@ -36,7 +38,8 @@ export class AuthService {
   ) {}
 
   async sendOtp(mobile: string) {
-    const code = config.otpTestCode ?? String(randomInt(10_000)).padStart(4, '0');
+    const fixed = config.otpTestCode ?? (config.otpTesters.includes(mobile) ? TESTER_CODE : null);
+    const code = fixed ?? String(randomInt(10_000)).padStart(4, '0');
     const row = await this.prisma.$transaction(async tx => {
       // One request at a time per number, so the limits below cannot be raced.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${mobile}, 0))`;
@@ -75,17 +78,17 @@ export class AuthService {
     return { resendInSeconds: RESEND_AFTER / SECOND, expiresInSeconds: CODE_LIFE / SECOND };
   }
 
-  async verifyOtp(mobile: string, code: string) {
+  /** Throws unless this is the newest code of the number. Use it up with `useOtp`. */
+  async checkOtp(mobile: string, code: string) {
     // Only the newest code counts.
     const row = await this.prisma.otpCode.findFirst({
       where: { mobile },
       orderBy: { createdAt: 'desc' },
     });
-    const usable = { usedAt: null, expiresAt: { gt: new Date() } };
     // The try is counted before the code is compared, so parallel guesses do not get extra tries.
     const counted = row
       ? await this.prisma.otpCode.updateMany({
-          where: { id: row.id, attempts: { lt: TRIES_PER_CODE }, ...usable },
+          where: { id: row.id, attempts: { lt: TRIES_PER_CODE }, ...usable() },
           data: { attempts: { increment: 1 } },
         })
       : { count: 0 };
@@ -95,16 +98,22 @@ export class AuthService {
     if (!timingSafeEqual(Buffer.from(hashCode(mobile, code)), Buffer.from(row.codeHash))) {
       throw new UnauthorizedException('Wrong OTP. Please check and try again');
     }
+    return row;
+  }
 
+  /** A code opens one login only. */
+  async useOtp(tx: Prisma.TransactionClient, { id }: OtpCode) {
+    const used = await tx.otpCode.updateMany({ where: { id, ...usable() }, data: { usedAt: new Date() } });
+    if (used.count === 0) {
+      throw new UnauthorizedException('This OTP is already used. Please ask for a new one');
+    }
+  }
+
+  async verifyOtp(mobile: string, code: string) {
+    const otp = await this.checkOtp(mobile, code);
     const token = randomBytes(32).toString('base64url');
     const userId = await this.prisma.$transaction(async tx => {
-      const used = await tx.otpCode.updateMany({
-        where: { id: row.id, ...usable },
-        data: { usedAt: new Date() },
-      });
-      if (used.count === 0) {
-        throw new UnauthorizedException('This OTP is already used. Please ask for a new one');
-      }
+      await this.useOtp(tx, otp);
       const found = await tx.user.upsert({ where: { mobile }, create: { mobile }, update: {} });
       await tx.session.deleteMany({ where: { userId: found.id, expiresAt: { lte: new Date() } } });
       await tx.session.create({

@@ -4,6 +4,8 @@ import {
 import type { Booking, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
 import { check } from '../validation.js';
+import { serviceOffers, sprayOffers } from '../vendor/offers.js';
+import { returnStock, tell } from '../vendor/rules.js';
 import {
   AmcBookingDto, B2bBookingDto, DroneBookingDto, OrderBookingDto, type QuoteAnswerDto,
   RentalBookingDto, type RequestDto, type ReviewDto, ServiceBookingDto,
@@ -24,6 +26,8 @@ type Draft = {
   noCoupon?: number;
   deposit?: number;
   vendor?: { id?: string; name: string; commission?: number };
+  /** The price is of this vendor. */
+  direct?: boolean;
   items?: Record<string, number>;
   again?: { route: string; params?: object };
   visitsTotal?: number;
@@ -145,6 +149,9 @@ export class BookingsService {
           commission: vendor?.commission,
         },
       });
+      if (vendor?.id) {
+        await tell(tx, vendor.id, `New request: ${saved.title}`, saved.number);
+      }
       return saved.number;
     });
     return { id: codeOf(number), ...(await this.activity(userId)) };
@@ -157,6 +164,8 @@ export class BookingsService {
       }
       await this.save(tx, b, { cancelled: true }, 'Cancelled by the customer');
       await freeMachine(tx, b);
+      await returnStock(tx, b);
+      await this.news(tx, b, 'cancelled by the customer');
     });
   }
 
@@ -169,16 +178,19 @@ export class BookingsService {
       }
       if (answer === 'decline') {
         await this.save(tx, b, { cancelled: true }, 'Quotation declined');
+        await this.news(tx, b, 'quotation declined');
       } else if (answer === 'change') {
         if (!message) {
           throw new BadRequestException('Write what should change');
         }
         await this.save(tx, b, { quote: { ...quote, status: 'change', message } }, `Asked for a change: ${message}`);
+        await this.news(tx, b, `the customer asks for a change: ${message}`);
       } else {
         if (!payment) {
           throw new BadRequestException('Choose how you will pay');
         }
         await this.save(tx, b, { step: QUOTED + 1, payment, quote: { ...quote, status: 'approved' } }, 'Approved');
+        await this.news(tx, b, 'quotation approved');
       }
     });
   }
@@ -218,6 +230,12 @@ export class BookingsService {
     return this.activity(userId);
   }
 
+  private async news(tx: Tx, b: Booking, text: string) {
+    if (b.vendorId) {
+      await tell(tx, b.vendorId, `${b.title}, ${codeOf(b.number)}: ${text}`, b.number);
+    }
+  }
+
   private save(tx: Tx, b: Booking, data: Prisma.BookingUpdateInput, text: string) {
     return tx.booking.update({
       where: { number: b.number },
@@ -243,13 +261,18 @@ export class BookingsService {
   private async draft(tx: Tx, kind: Kind, dto: never): Promise<Draft> {
     const makers: Record<Kind, (dto: any) => Promise<Draft>> = {
       service: async (d: ServiceBookingDto) => {
-        const item = await tx.service.findFirst({ where: { id: d.serviceId, active: true } });
+        const base = await tx.service.findFirst({ where: { id: d.serviceId, active: true } });
+        const offer = base ? undefined : (await serviceOffers(tx, d.serviceId))[0];
+        const item = base ?? offer?.item;
         if (!item) {
           throw gone('This service');
         }
-        const vendor = d.vendorId
+        if (offer && d.vendorId && d.vendorId !== offer.vendor.id) {
+          throw new ConflictException(`This price is of ${offer.vendor.name}. Choose that vendor or any vendor`);
+        }
+        const vendor = offer?.vendor ?? (d.vendorId
           ? await tx.vendor.findFirst({ where: { id: d.vendorId, active: true, kinds: { has: 'service' } } })
-          : undefined;
+          : undefined);
         if (vendor === null) {
           throw gone('This vendor');
         }
@@ -258,6 +281,7 @@ export class BookingsService {
           itemId: item.id,
           when: d.when,
           vendor,
+          direct: !!offer,
           lines: [{ label: `${item.name} (${item.unit})`, amount: item.price }],
           details: d.note ? [['Your note', d.note]] : [],
           again: { route: 'BookService', params: { id: item.id } },
@@ -289,7 +313,10 @@ export class BookingsService {
         if (!wanted.length || wanted.length > 100 || !right) {
           throw new BadRequestException('Please check the items in your cart');
         }
-        const found = await tx.product.findMany({ where: { id: { in: wanted.map(([id]) => id) }, active: true } });
+        const found = await tx.product.findMany({
+          where: { id: { in: wanted.map(([id]) => id) }, active: true, OR: [{ vendorId: null }, { vendor: { active: true } }] },
+          include: { vendor: true },
+        });
         const lines = wanted.map(([id, quantity]) => {
           const product = found.find(p => p.id === id);
           if (!product || product.soldOut) {
@@ -297,6 +324,25 @@ export class BookingsService {
           }
           return { product, quantity };
         });
+        const { vendor, vendorId } = lines[0].product;
+        // Each seller packs and sends an own parcel, and has an own bill.
+        if (lines.some(l => l.product.vendorId !== vendorId)) {
+          throw new ConflictException('Your cart has products of different sellers. Please order them one seller at a time');
+        }
+        // In one order of ids, so two orders never wait for each other.
+        for (const { product, quantity } of [...lines].sort((a, b) => (a.product.id < b.product.id ? -1 : 1))) {
+          if (product.stock === null) {
+            continue;
+          }
+          const taken = await tx.product.updateMany({
+            where: { id: product.id, stock: { gte: quantity } },
+            data: { stock: { decrement: quantity } },
+          });
+          if (!taken.count) {
+            throw new ConflictException(`Only ${product.stock} of ${product.name} left. Please change your cart`);
+          }
+          await tx.product.updateMany({ where: { id: product.id, stock: 0 }, data: { soldOut: true } });
+        }
         const items = lines.reduce((sum, l) => sum + l.product.price * l.quantity, 0);
         const settings = await tx.settings.findUniqueOrThrow({ where: { id: 1 } });
         const delivery = items >= settings.freeFrom ? 0 : settings.deliveryFee;
@@ -304,6 +350,8 @@ export class BookingsService {
         return {
           title: lines.length > 1 ? `${first.name} and ${lines.length - 1} more` : first.name,
           itemId: first.id,
+          vendor: vendor ?? undefined,
+          direct: !!vendor,
           when: 'Delivery in 2 to 4 days',
           lines: [{ label: 'Items', amount: items }, { label: 'Delivery', amount: delivery }],
           noCoupon: delivery,
@@ -314,7 +362,7 @@ export class BookingsService {
       },
       rental: async (d: RentalBookingDto) => {
         const m = await tx.machine.findFirst({
-          where: { id: d.machineId, active: true },
+          where: { id: d.machineId, active: true, OR: [{ vendorId: null }, { vendor: { active: true } }] },
           include: { vendor: true },
         });
         if (!m?.available) {
@@ -340,6 +388,7 @@ export class BookingsService {
           itemId: m.id,
           when: d.when,
           // An approved owner gets the rental at once, so the commission and payout are counted.
+          direct: !!m.vendor?.active,
           vendor: m.vendor?.active && m.vendor.kinds.includes('rental') ? m.vendor : { name: m.owner },
           lines,
           noCoupon: m.deposit,
@@ -353,13 +402,18 @@ export class BookingsService {
         };
       },
       drone: async (d: DroneBookingDto) => {
-        const spray = await tx.spray.findFirst({ where: { id: d.sprayId, active: true } });
+        const base = await tx.spray.findFirst({ where: { id: d.sprayId, active: true } });
+        const offer = base ? undefined : (await sprayOffers(tx, d.sprayId))[0];
+        const spray = base ?? offer?.item;
         if (!spray) {
           throw gone('This spraying');
         }
         const acres = d.unit === 'Acre' ? d.area : d.area * 2.471;
         return {
           title: `Drone ${spray.name}`,
+          itemId: spray.id,
+          vendor: offer?.vendor,
+          direct: !!offer,
           when: d.when,
           lines: [{ label: spray.name, amount: Math.round(spray.rate * acres) }],
           details: [['Crop', d.crop], ['Farm area', plural(d.area, d.unit.toLowerCase())]],

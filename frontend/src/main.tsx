@@ -7,6 +7,7 @@ import Customers from './Customers';
 import Dashboard from './Dashboard';
 import Logo, { FullLogo } from './Logo';
 import Payments from './Payments';
+import Payouts from './Payouts';
 import Reports from './Reports';
 import Reviews from './Reviews';
 import { sections } from './sections';
@@ -14,6 +15,8 @@ import SettingsPage from './SettingsPage';
 import Sidebar, { Icon } from './Sidebar';
 import Subscriptions from './Subscriptions';
 import Support from './Support';
+import VendorItems from './VendorItems';
+import Vendors from './Vendors';
 import './style.css';
 
 const bookingKinds: Record<string, BookingKind[]> = {
@@ -129,6 +132,12 @@ function App() {
         return <Dashboard onLoggedOut={onLoggedOut} />;
       case 'customers':
         return <Customers onLoggedOut={onLoggedOut} />;
+      case 'vendors':
+        return <Vendors key={status} status={status} onLoggedOut={onLoggedOut} />;
+      case 'approvals':
+        return <VendorItems key={status} status={status} onLoggedOut={onLoggedOut} />;
+      case 'payouts':
+        return <Payouts key={status} status={status} onLoggedOut={onLoggedOut} />;
       case 'payments':
         return <Payments onLoggedOut={onLoggedOut} />;
       case 'subscriptions':

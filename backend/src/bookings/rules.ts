@@ -20,6 +20,9 @@ export const CHARGES = ['Extra time', 'Late return', 'Damage', 'Fuel', 'Cleaning
 export const DEPOSIT = 'Refundable deposit';
 export const QUOTED = 2;
 export const VISITS_RUNNING = 2;
+/** At this step the customer gets a code that the vendor needs to finish. */
+export const CODE_AT = 3;
+export const CODED: readonly string[] = ['service', 'order', 'drone'];
 /** From this step on a customer can no longer cancel. */
 export const TOO_LATE = 2;
 
