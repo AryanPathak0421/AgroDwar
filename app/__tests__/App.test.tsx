@@ -1,7 +1,8 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, PermissionsAndroid, Platform } from 'react-native';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
+import Geolocation from '@react-native-community/geolocation';
 import RazorpayCheckout from 'react-native-razorpay';
 import App from '../App';
 import { fakeServer } from './fakeServer';
@@ -22,6 +23,24 @@ jest.mock('react-native-video', () => ({
   ViewType: { TEXTURE: 0 },
 }));
 jest.mock('react-native-razorpay', () => ({ __esModule: true, default: { open: jest.fn() } }));
+const mockMove = jest.fn();
+jest.mock('react-native-maps', () => {
+  const { createElement, forwardRef, useImperativeHandle } = require('react');
+  return {
+    __esModule: true,
+    PROVIDER_GOOGLE: 'google',
+    default: forwardRef((props: any, ref: any) => {
+      useImperativeHandle(ref, () => ({
+        animateToRegion: (region: any) => { mockMove(region); props.onRegionChangeComplete(region); },
+      }));
+      return createElement('Map', props);
+    }),
+  };
+});
+jest.mock('@react-native-community/geolocation', () => ({
+  __esModule: true,
+  default: { getCurrentPosition: jest.fn() },
+}));
 const storage = createAsyncStorage('agrodwar');
 let server: ReturnType<typeof fakeServer>;
 
@@ -59,11 +78,12 @@ const news = async () => {
   await settle();
 };
 const has = (tree: Tree, text: string) =>
-  JSON.stringify(tree.toJSON()).includes(text);
+  // This one prop holds a React element, which points back to itself.
+  JSON.stringify(tree.toJSON(), (key, value) => (key === 'refreshControl' ? undefined : value)).includes(text);
 
-const openApp = async () => {
+const openApp = async (mapsKey?: string) => {
   let tree!: Tree;
-  await act(async () => { tree = ReactTestRenderer.create(<App />); });
+  await act(async () => { tree = ReactTestRenderer.create(<App mapsKey={mapsKey} />); });
   await settle();
   return tree;
 };
@@ -75,8 +95,8 @@ const logIn = async (tree: Tree, mobile = '90000-00000') => {
   await type(tree, 'OTP', '1234');
   await press(tree, 'Verify');
 };
-const openHome = async () => {
-  const tree = await openApp();
+const openHome = async (mapsKey?: string) => {
+  const tree = await openApp(mapsKey);
   await press(tree, 'Skip');
   await logIn(tree);
   await type(tree, 'Your name', 'Test');
@@ -652,3 +672,159 @@ test('cash, or a server without Razorpay, opens no payment page', async () => {
   expect(open).not.toHaveBeenCalled();
   expect(has(tree, 'Pay ₹498 online')).toBe(true);
 }, 60000);
+
+describe('the map', () => {
+  const part = (long_name: string, ...types: string[]) => ({ long_name, types });
+  let google: string[];
+  let googleDown: boolean;
+  const ready = () => {
+    google = [];
+    googleDown = false;
+    mockMove.mockClear();
+    Platform.OS = 'android';
+    const own = server.fetch;
+    globalThis.fetch = (async (url: string, init: any) => {
+      if (!url.includes('googleapis.com')) {
+        return own(url, init);
+      }
+      google.push(url);
+      const answer = googleDown ? { status: 'REQUEST_DENIED' }
+        : url.includes('geocode') ? { status: 'OK', results: [{ address_components: [
+          part('99', 'street_number'), part('Test Road', 'route'), part('Test Nagar', 'sublocality', 'sublocality_level_1'),
+          part('Indore', 'locality'), part('452001', 'postal_code'),
+        ] }] }
+        : url.endsWith('autocomplete') ? { suggestions: [{ placePrediction: {
+          placeId: 'p1', structuredFormat: { mainText: { text: 'Rajwada' }, secondaryText: { text: 'Indore' } },
+        } }] }
+        : { location: { latitude: 22.718, longitude: 75.855 } };
+      return { status: 200, json: async () => answer };
+    }) as any;
+  };
+  const allow = (answer: string) =>
+    jest.spyOn(PermissionsAndroid, 'requestMultiple').mockResolvedValue({
+      'android.permission.ACCESS_FINE_LOCATION': answer, 'android.permission.ACCESS_COARSE_LOCATION': answer,
+    } as any);
+  const os = Platform.OS;
+  afterEach(() => { Platform.OS = os; });
+
+  test('the header opens it, and the place where the person is becomes the address', async () => {
+    ready();
+    allow('granted');
+    (Geolocation.getCurrentPosition as jest.Mock).mockImplementation(ok => ok({ coords: { latitude: 22.72, longitude: 75.86 } }));
+    const tree = await openHome('test-key');
+    await press(tree, 'Change address');
+    await settle();
+    expect(has(tree, 'Test Road, Test Nagar')).toBe(true);
+    await press(tree, 'Use this place');
+    await type(tree, 'House, flat or farm', '24');
+    await press(tree, 'Save address');
+    expect(server.users.get('9000000000')!.addresses).toMatchObject([
+      { kind: 'Home', line: '24, Test Road, Test Nagar', city: 'Indore', pin: '452001', lat: 22.72, lng: 75.86 },
+    ]);
+    expect(has(tree, 'Explore Our Services')).toBe(true);
+    expect(has(tree, '24, Test Road, Test Nagar, Indore')).toBe(true);
+    // The saved place is where the map opens next time; the phone is not asked again.
+    await press(tree, 'Change address');
+    expect(tree.root.findByType('Map' as any).props.initialRegion).toMatchObject({ latitude: 22.72, longitude: 75.86 });
+    expect(PermissionsAndroid.requestMultiple).toHaveBeenCalledTimes(1);
+    await press(tree, 'Saved addresses');
+    expect(has(tree, 'Add new address')).toBe(true);
+  }, 30000);
+
+  test('without the location a search finds the place', async () => {
+    ready();
+    allow('denied');
+    const tree = await openHome('test-key');
+    await press(tree, 'Change address');
+    expect(mockMove).not.toHaveBeenCalled();
+    expect(google).toEqual([]);
+    await type(tree, 'Search a place', 'Rajw');
+    await settle();
+    await press(tree, 'Rajwada');
+    await settle();
+    expect(mockMove).toHaveBeenLastCalledWith(expect.objectContaining({ latitude: 22.718, longitude: 75.855 }));
+    await press(tree, 'Use this place');
+    expect(tree.root.findAll(n => n.props.value === '452001').length).toBeGreaterThan(0);
+  }, 30000);
+
+  test('when Google does not answer, the address can be typed', async () => {
+    ready();
+    allow('granted');
+    googleDown = true;
+    (Geolocation.getCurrentPosition as jest.Mock).mockImplementation(ok => ok({ coords: { latitude: 22.72, longitude: 75.86 } }));
+    const tree = await openHome('test-key');
+    await press(tree, 'Change address');
+    await settle();
+    expect(has(tree, 'Address not found')).toBe(true);
+    await press(tree, 'Saved addresses');
+    await addAddress(tree);
+    expect(server.users.get('9000000000')!.addresses).toHaveLength(1);
+  }, 30000);
+});
+
+describe('the lower part of Home', () => {
+  const home = (tree: Tree) =>
+    tree.root.findAll(n => n.props.testID === 'home' && typeof n.props.onScroll === 'function')[0].props;
+  const scrollToEnd = async (tree: Tree) => {
+    await act(async () => {
+      home(tree).onScroll({ nativeEvent: {
+        contentOffset: { x: 0, y: 2000 }, layoutMeasurement: { width: 400, height: 700 }, contentSize: { width: 400, height: 2700 },
+      } });
+    });
+  };
+  const products = (tree: Tree) =>
+    new Set(tree.root.findAll(n => /^Save .* to wishlist$/.test(n.props.accessibilityLabel ?? ''))
+      .map(n => n.props.accessibilityLabel)).size;
+
+  test('a category opens the shop on that group, and Buy Plants shows all again', async () => {
+    const tree = await openHome();
+    const count = (group?: string) => server.catalog.products.filter(p => !group || p.group === group).length;
+    for (const group of ['Seeds', 'Tools']) {
+      await press(tree, `Shop ${group}`);
+      expect(tree.root.findAll(n => Array.isArray(n.props.children) && n.props.children[0] === count(group) && n.props.children[1] === ' products').length).toBeGreaterThan(0);
+      await openTab(tree, 'Home');
+    }
+    await press(tree, 'Buy Plants');
+    expect(tree.root.findAll(n => Array.isArray(n.props.children) && n.props.children[0] === count() && n.props.children[1] === ' products').length).toBeGreaterThan(0);
+  }, 30000);
+
+  test('more products come while scrolling, until all are shown', async () => {
+    const tree = await openHome();
+    const before = products(tree);
+    expect(has(tree, 'Did not find what you need?')).toBe(false);
+    await scrollToEnd(tree);
+    expect(products(tree)).toBeGreaterThan(before);
+    await scrollToEnd(tree);
+    await scrollToEnd(tree);
+    expect(products(tree)).toBe(server.catalog.products.length);
+    expect(has(tree, 'Did not find what you need?')).toBe(true);
+  }, 30000);
+
+  test('what the admin changes shows after pulling down; empty lists leave nothing behind', async () => {
+    const tree = await openHome();
+    expect(has(tree, 'Offers for You')).toBe(true);
+    expect(has(tree, 'Latest News')).toBe(false);
+    server.catalog.coupons = [];
+    server.catalog.machines = [];
+    server.catalog.faqs = [];
+    server.catalog.notices = [{ id: 'n1', name: 'Diwali sale', text: 'From Monday', createdAt: 1 }];
+    server.catalog.plans[0].name = 'New plan';
+    await act(async () => { await home(tree).refreshControl.props.onRefresh(); });
+    await settle();
+    for (const gone of ['Offers for You', 'Machines on Rent', 'Common Questions']) {
+      expect([gone, has(tree, gone)]).toEqual([gone, false]);
+    }
+    expect(has(tree, 'Diwali sale')).toBe(true);
+    expect(has(tree, 'New plan')).toBe(true);
+  }, 30000);
+
+  test('every card opens its page', async () => {
+    const tree = await openHome();
+    for (const label of ['Offer GARDEN15', 'Rent Tractor 45 HP', 'Plan Basic Care', 'Spray Pesticide Spray', 'Service Lawn Care', 'See all, Common Questions']) {
+      await press(tree, label);
+      await press(tree, 'Back');
+    }
+    await press(tree, 'Can I cancel?');
+    expect(has(tree, 'Yes, until the vendor is on the way')).toBe(true);
+  }, 30000);
+});

@@ -25,6 +25,7 @@ import {
   RentalScreen,
 } from './src/screens/BookingScreens';
 import HomeScreen from './src/screens/HomeScreen';
+import MapScreen from './src/screens/MapScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import OtpScreen from './src/screens/OtpScreen';
 import { BookServiceScreen, ServiceScreen, ServicesScreen } from './src/screens/ServiceScreens';
@@ -41,6 +42,7 @@ import { AppStateProvider } from './src/state/AppState';
 import { CatalogProvider } from './src/state/Catalog';
 import { loadCatalog, loadState, SavedState } from './src/state/storage';
 import type { CatalogData } from './src/api';
+import { setMapsKey } from './src/maps';
 import { colors, fonts } from './src/theme';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -93,7 +95,9 @@ function Tabs() {
   );
 }
 
-export default function App() {
+/** `mapsKey` is given by MainActivity. */
+export default function App({ mapsKey }: { mapsKey?: string }) {
+  setMapsKey(mapsKey);
   const [saved, setSaved] = useState<{ state: SavedState; catalog: CatalogData } | null>(null);
   useEffect(() => {
     Promise.all([loadState(), loadCatalog()]).then(([state, catalog]) =>
@@ -136,6 +140,7 @@ export default function App() {
               <Stack.Screen name="Updates" component={UpdatesScreen} />
               <Stack.Screen name="Wishlist" component={WishlistScreen} />
               <Stack.Screen name="Addresses" component={AddressesScreen} />
+              <Stack.Screen name="Map" component={MapScreen} />
               <Stack.Screen name="Help" component={HelpScreen} />
               <Stack.Screen name="Credits" component={CreditsScreen} />
               <Stack.Screen name="EditProfile" component={EditProfileScreen} />
@@ -148,7 +153,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  loading: { flex: 1, backgroundColor: colors.bg },
+  loading: { flex: 1, backgroundColor: colors.white },
   tabBar: { height: 80, paddingTop: 7, borderTopColor: colors.line, backgroundColor: colors.white },
   tabLabel: { fontFamily: fonts.semibold, fontSize: 11 },
   tabIcon: { width: 54, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },

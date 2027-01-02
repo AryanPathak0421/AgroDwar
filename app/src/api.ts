@@ -8,7 +8,11 @@ export const API_URL = __DEV__ ? 'http://localhost:4000/v1' : 'https://agrototal
 const TIMEOUT = 15_000;
 
 export type AccountKind = 'Individual' | 'Business';
-export type AddressInput = { kind: string; line: string; city: string; pin: string };
+export type AddressInput = {
+  kind: string; line: string; city: string; pin: string;
+  /** The place on the map, when the person chose it there. */
+  lat?: number | null; lng?: number | null;
+};
 export type Address = AddressInput & { id: string };
 export type Me = {
   mobile: string;
