@@ -18,6 +18,8 @@ export function fakeServer() {
   const server = {
     catalog: JSON.parse(JSON.stringify(firstCatalog)) as CatalogData,
     offline: false,
+    /** Google does not answer the server. */
+    mapDown: false,
     /** Answers get lost after the server has done the work. */
     loseAnswers: false,
     activityOf,
@@ -82,6 +84,14 @@ export function fakeServer() {
     if (call === 'POST /auth/logout') {
       logins.delete(token!);
       return [204];
+    }
+    if (call.startsWith('POST /maps/')) {
+      if (server.mapDown) {
+        return [503, { message: 'The map is not answering now. You can type the address.' }];
+      }
+      return [200, call.endsWith('/address')
+        ? { line: 'Test Road, Test Nagar', city: 'Indore', pin: '452001', lat: body.lat, lng: body.lng }
+        : call.endsWith('/search') ? [{ id: 'p1', title: 'Rajwada', text: 'Indore' }] : { lat: 22.718, lng: 75.855 }];
     }
     const activity = activityOf(me.mobile);
     const [, payId, checking] = /^POST \/bookings\/(\w+)\/pay(\/check)?$/.exec(call) ?? [];

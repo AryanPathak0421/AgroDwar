@@ -22,6 +22,8 @@ type AppState = {
   /** The address that new bookings use. */
   address: Address | null;
   addAddress: (address: AddressInput) => Promise<void>;
+  /** Asks the server something for one page only; nothing is kept. */
+  lookUp: <T>(call: (login: string) => Promise<T>) => Promise<T>;
   selectAddress: (id: string) => Promise<void>;
   removeAddress: (id: string) => Promise<void>;
   cart: Record<string, number>;
@@ -125,10 +127,10 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
 
   const sent = useRef(0);
   /** The newest question whose answer is on screen, for the profile and for the bookings. */
-  const shown = useRef({ me: 0, activity: 0 });
+  const shown = useRef({ me: 0, activity: 0, page: 0 });
   /** Asks the server and shows what it answers with. */
   const ask = useCallback(
-    async <T,>(part: 'me' | 'activity', call: (login: string) => Promise<T>, show: (answer: T) => void) => {
+    async <T,>(part: 'me' | 'activity' | 'page', call: (login: string) => Promise<T>, show: (answer: T) => void) => {
       const login = loginRef.current;
       if (!login) {
         throw new LoginEnded(401, 'Please log in again');
@@ -166,6 +168,10 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
   const act = useCallback(
     <T extends Activity>(call: (login: string) => Promise<T>) => ask('activity', call, showActivity),
     [ask, showActivity],
+  );
+  const lookUp = useCallback(
+    <T,>(call: (login: string) => Promise<T>) => ask('page', call, () => {}),
+    [ask],
   );
   const refresh = useCallback(async () => {
     if (loginRef.current) {
@@ -314,6 +320,7 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
       addresses,
       address: usedAddress,
       addAddress,
+      lookUp,
       selectAddress,
       removeAddress,
       cart,
@@ -340,7 +347,7 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
     }),
     [
       name, kind, mobile, addresses, usedAddress, cart, wishlist, bookings, requests, seen,
-      logIn, saveProfile, addAddress, selectAddress, removeAddress, setQuantity, addToCart, clearCart, toggleWish,
+      logIn, saveProfile, addAddress, lookUp, selectAddress, removeAddress, setQuantity, addToCart, clearCart, toggleWish,
       book, cancelBooking, startPayment, checkPayment, answerQuote, review, refresh, sendRequest, logOut, product,
     ],
   );

@@ -37,9 +37,36 @@ const fake = createServer(async (request, response) => {
   response.writeHead(answer ? 200 : 500, { 'content-type': 'application/json' }).end(JSON.stringify(answer ?? {}));
 });
 
+/** Answers like Google Maps. */
+const google = { asked: [], down: false, results: [] };
+const fakeGoogle = createServer(async (request, response) => {
+  let text = '';
+  for await (const part of request) text += part;
+  google.asked.push({ url: request.url, body: text && JSON.parse(text) });
+  const inUrl = request.url.startsWith('/maps/');
+  const right = inUrl ? request.url.includes('key=maps-only-for-tests') : request.headers['x-goog-api-key'] === 'maps-only-for-tests';
+  let status = 200;
+  let answer;
+  if (!right || google.down) {
+    status = inUrl ? 200 : 403;
+    answer = { status: 'REQUEST_DENIED', error_message: 'secret reason' };
+  } else if (inUrl) {
+    answer = { status: google.results.length ? 'OK' : 'ZERO_RESULTS', results: google.results };
+  } else if (request.url === '/v1/places:autocomplete') {
+    answer = { suggestions: [
+      { placePrediction: { placeId: 'place-1', structuredFormat: { mainText: { text: 'Rajwada' }, secondaryText: { text: 'Indore' } } } },
+      { queryPrediction: {} },
+    ] };
+  } else {
+    answer = request.url.includes('/gone-1') ? {} : { location: { latitude: 22.718, longitude: 75.855 } };
+  }
+  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
+});
+
 let app, db, base;
 before(async () => {
   await new Promise(done => fake.listen(5443, '127.0.0.1', done));
+  await new Promise(done => fakeGoogle.listen(5444, '127.0.0.1', done));
   app = await createApp(['error']);
   await app.listen(0, '127.0.0.1');
   base = `${await app.getUrl()}/v1`;
@@ -49,6 +76,8 @@ after(async () => {
   await app.close();
   fake.closeAllConnections();
   fake.close();
+  fakeGoogle.closeAllConnections();
+  fakeGoogle.close();
 });
 
 async function call(method, path, body, token) {
@@ -945,4 +974,48 @@ test('online payment: part of a bill, cancelled bookings and quotations', async 
   assert.equal((await c.post(`/bookings/${project}/pay`)).body.order, undefined);
   await c.post(`/bookings/${project}/quote`, { answer: 'approve', version: 1, payment: 'UPI' });
   assert.equal((await c.post(`/bookings/${project}/pay`)).body.order.amount, 900000);
+});
+
+test('map: address, search and place, only for customers, and not without end', async () => {
+  const point = { lat: 22.72, lng: 75.86 };
+  const session = 'abcdefgh-1234';
+  assert.equal((await call('POST', '/maps/address', point)).status, 401);
+  const { token } = await logIn('9000000071');
+  const ask = (path, body) => call('POST', `/maps/${path}`, body, token);
+
+  // What is not valid never reaches Google.
+  for (const [path, body] of [
+    ['address', { lat: 99, lng: 0 }], ['address', {}], ['search', { ...point, input: ' ', session }],
+    ['search', { ...point, input: 'x', session: 'a b' }], ['place', { id: '../../secret', session }],
+    ['place', { id: 'place-1', session: 'x&key=1' }],
+  ]) {
+    assert.equal((await ask(path, body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal(google.asked.length, 0);
+
+  const part = (long_name, ...types) => ({ long_name, types });
+  google.results = [
+    { address_components: [part('99', 'street_number'), part('Unnamed Road', 'route'), part('Test Nagar', 'sublocality_level_1', 'sublocality'), part('Indore', 'locality')] },
+    { address_components: [part('452 001', 'postal_code')] },
+  ];
+  assert.deepEqual((await ask('address', point)).body, { line: 'Test Nagar', city: 'Indore', pin: '452001', ...point });
+  google.results = [];
+  assert.deepEqual((await ask('address', point)).body, { line: '', city: '', pin: '', ...point });
+  assert.deepEqual((await ask('search', { ...point, input: 'Rajw', session })).body, [{ id: 'place-1', title: 'Rajwada', text: 'Indore' }]);
+  assert.deepEqual(google.asked.at(-1).body.includedRegionCodes, ['in']);
+  assert.deepEqual((await ask('place', { id: 'place-1', session })).body, { lat: 22.718, lng: 75.855 });
+  assert.equal((await ask('place', { id: 'gone-1', session })).status, 404);
+
+  google.down = true;
+  const down = await ask('address', point);
+  google.down = false;
+  assert.equal(down.status, 503);
+  assert.match(down.body.message, /type the address/);
+
+  // The sixth question was the last one of the day for this customer, not for others.
+  const before = google.asked.length;
+  assert.equal((await ask('address', point)).status, 429);
+  assert.equal(google.asked.length, before);
+  const other = await logIn('9000000072');
+  assert.equal((await call('POST', '/maps/address', point, other.token)).status, 200);
 });

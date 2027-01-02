@@ -73,6 +73,12 @@ Updates in the app; phones do not ring.
 `npm run seed` adds the starting catalog and never overwrites changes (`npm run dev` runs
 it too). `npm run studio` opens all tables in the browser.
 
+The map in the app finds addresses through this server (`/v1/maps/...`), which asks Google with
+`MAPS_API_KEY`. A customer can ask 200 times a day and all together 3000 times (`MAPS_PER_USER_DAY`,
+`MAPS_PER_DAY`). On the server `deploy/maps-key.sh` saves the key. It should be a key of its own: only
+Geocoding API and Places API (New), and only for the server's IP addresses. The key in the app
+(`app/android/maps.properties`) only draws the map: allow it nothing but Maps SDK for Android.
+
 ## Change the database
 
 Edit `prisma/schema.prisma`, then run `npx prisma migrate dev --name what-changed`.

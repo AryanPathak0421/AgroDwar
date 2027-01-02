@@ -23,7 +23,7 @@ class MainActivity : ReactActivity() {
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       object : DefaultReactActivityDelegate(this, mainComponentName) {
-        /** The app also asks Google for addresses, so it needs the key of the map. */
-        override fun getLaunchOptions() = Bundle().apply { putString("mapsKey", BuildConfig.MAPS_API_KEY) }
+        /** Without a key no map can be drawn, and the address is typed. */
+        override fun getLaunchOptions() = Bundle().apply { putBoolean("maps", BuildConfig.HAS_MAPS) }
       }
 }

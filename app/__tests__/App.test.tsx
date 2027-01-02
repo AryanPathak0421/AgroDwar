@@ -81,9 +81,9 @@ const has = (tree: Tree, text: string) =>
   // This one prop holds a React element, which points back to itself.
   JSON.stringify(tree.toJSON(), (key, value) => (key === 'refreshControl' ? undefined : value)).includes(text);
 
-const openApp = async (mapsKey?: string) => {
+const openApp = async (maps?: boolean) => {
   let tree!: Tree;
-  await act(async () => { tree = ReactTestRenderer.create(<App mapsKey={mapsKey} />); });
+  await act(async () => { tree = ReactTestRenderer.create(<App maps={maps} />); });
   await settle();
   return tree;
 };
@@ -95,8 +95,8 @@ const logIn = async (tree: Tree, mobile = '90000-00000') => {
   await type(tree, 'OTP', '1234');
   await press(tree, 'Verify');
 };
-const openHome = async (mapsKey?: string) => {
-  const tree = await openApp(mapsKey);
+const openHome = async (maps?: boolean) => {
+  const tree = await openApp(maps);
   await press(tree, 'Skip');
   await logIn(tree);
   await type(tree, 'Your name', 'Test');
@@ -674,32 +674,11 @@ test('cash, or a server without Razorpay, opens no payment page', async () => {
 }, 60000);
 
 describe('the map', () => {
-  const part = (long_name: string, ...types: string[]) => ({ long_name, types });
-  let google: string[];
-  let googleDown: boolean;
   const ready = () => {
-    google = [];
-    googleDown = false;
     mockMove.mockClear();
     Platform.OS = 'android';
-    const own = server.fetch;
-    globalThis.fetch = (async (url: string, init: any) => {
-      if (!url.includes('googleapis.com')) {
-        return own(url, init);
-      }
-      google.push(url);
-      const answer = googleDown ? { status: 'REQUEST_DENIED' }
-        : url.includes('geocode') ? { status: 'OK', results: [{ address_components: [
-          part('99', 'street_number'), part('Test Road', 'route'), part('Test Nagar', 'sublocality', 'sublocality_level_1'),
-          part('Indore', 'locality'), part('452001', 'postal_code'),
-        ] }] }
-        : url.endsWith('autocomplete') ? { suggestions: [{ placePrediction: {
-          placeId: 'p1', structuredFormat: { mainText: { text: 'Rajwada' }, secondaryText: { text: 'Indore' } },
-        } }] }
-        : { location: { latitude: 22.718, longitude: 75.855 } };
-      return { status: 200, json: async () => answer };
-    }) as any;
   };
+  const asked = () => server.calls.filter(c => c.includes('/maps/'));
   const allow = (answer: string) =>
     jest.spyOn(PermissionsAndroid, 'requestMultiple').mockResolvedValue({
       'android.permission.ACCESS_FINE_LOCATION': answer, 'android.permission.ACCESS_COARSE_LOCATION': answer,
@@ -711,7 +690,7 @@ describe('the map', () => {
     ready();
     allow('granted');
     (Geolocation.getCurrentPosition as jest.Mock).mockImplementation(ok => ok({ coords: { latitude: 22.72, longitude: 75.86 } }));
-    const tree = await openHome('test-key');
+    const tree = await openHome(true);
     await press(tree, 'Change address');
     await settle();
     expect(has(tree, 'Test Road, Test Nagar')).toBe(true);
@@ -734,15 +713,16 @@ describe('the map', () => {
   test('without the location a search finds the place', async () => {
     ready();
     allow('denied');
-    const tree = await openHome('test-key');
+    const tree = await openHome(true);
     await press(tree, 'Change address');
     expect(mockMove).not.toHaveBeenCalled();
-    expect(google).toEqual([]);
+    expect(asked()).toEqual([]);
     await type(tree, 'Search a place', 'Rajw');
     await settle();
     await press(tree, 'Rajwada');
     await settle();
     expect(mockMove).toHaveBeenLastCalledWith(expect.objectContaining({ latitude: 22.718, longitude: 75.855 }));
+    expect(asked()).toEqual(['POST /maps/search', 'POST /maps/place', 'POST /maps/address']);
     await press(tree, 'Use this place');
     expect(tree.root.findAll(n => n.props.value === '452001').length).toBeGreaterThan(0);
   }, 30000);
@@ -750,9 +730,9 @@ describe('the map', () => {
   test('when Google does not answer, the address can be typed', async () => {
     ready();
     allow('granted');
-    googleDown = true;
+    server.mapDown = true;
     (Geolocation.getCurrentPosition as jest.Mock).mockImplementation(ok => ok({ coords: { latitude: 22.72, longitude: 75.86 } }));
-    const tree = await openHome('test-key');
+    const tree = await openHome(true);
     await press(tree, 'Change address');
     await settle();
     expect(has(tree, 'Address not found')).toBe(true);

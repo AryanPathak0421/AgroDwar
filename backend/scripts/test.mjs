@@ -18,6 +18,10 @@ const env = {
   RAZORPAY_KEY_ID: 'rzp_test_only',
   RAZORPAY_KEY_SECRET: 'only-for-tests',
   RAZORPAY_URL: 'http://127.0.0.1:5443',
+  // And one for Google Maps.
+  MAPS_API_KEY: 'maps-only-for-tests',
+  MAPS_URL: 'http://127.0.0.1:5444',
+  MAPS_PER_USER_DAY: '6',
 };
 const run = args => spawnSync(process.execPath, args, { stdio: 'inherit', env }).status ?? 1;
 const prisma = 'node_modules/prisma/build/index.js';

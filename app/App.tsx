@@ -42,7 +42,7 @@ import { AppStateProvider } from './src/state/AppState';
 import { CatalogProvider } from './src/state/Catalog';
 import { loadCatalog, loadState, SavedState } from './src/state/storage';
 import type { CatalogData } from './src/api';
-import { setMapsKey } from './src/maps';
+import { setMaps } from './src/maps';
 import { colors, fonts } from './src/theme';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -95,9 +95,9 @@ function Tabs() {
   );
 }
 
-/** `mapsKey` is given by MainActivity. */
-export default function App({ mapsKey }: { mapsKey?: string }) {
-  setMapsKey(mapsKey);
+/** `maps` is given by MainActivity. */
+export default function App({ maps }: { maps?: boolean }) {
+  setMaps(maps);
   const [saved, setSaved] = useState<{ state: SavedState; catalog: CatalogData } | null>(null);
   useEffect(() => {
     Promise.all([loadState(), loadCatalog()]).then(([state, catalog]) =>

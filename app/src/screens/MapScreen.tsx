@@ -7,9 +7,10 @@ import Geolocation from '@react-native-community/geolocation';
 import { useNavigation } from '@react-navigation/native';
 import MapView, { PROVIDER_GOOGLE, Region } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { api, FoundPlace, Suggestion } from '../api';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
-import { FoundPlace, newSession, placeAt, Point, pointOf, searchPlaces, Suggestion } from '../maps';
+import { newSession, Point } from '../maps';
 import { useApp } from '../state/AppState';
 import { colors, fonts } from '../theme';
 
@@ -41,7 +42,7 @@ const whereAmI = () =>
 export default function MapScreen() {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const { address, addresses } = useApp();
+  const { address, addresses, lookUp } = useApp();
   const start = address?.lat != null && address.lng != null
     ? closeTo({ latitude: address.lat, longitude: address.lng })
     : INDIA;
@@ -79,7 +80,7 @@ export default function MapScreen() {
       return;
     }
     try {
-      const next = await placeAt(region);
+      const next = await lookUp(login => api.placeAt(login, region.latitude, region.longitude));
       if (turn === asked.current) {
         setPlace(next);
       }
@@ -88,7 +89,7 @@ export default function MapScreen() {
         setProblem(error.message);
       }
     }
-  }, []);
+  }, [lookUp]);
 
   const goTo = (point: Point) => map.current?.animateToRegion(closeTo(point), 600);
 
@@ -133,7 +134,9 @@ export default function MapScreen() {
     const timer = setTimeout(async () => {
       try {
         const { latitude, longitude } = centre.current;
-        const hits = await searchPlaces(input, { latitude, longitude }, session.current);
+        const hits = await lookUp(login =>
+          api.searchPlaces(login, { input, lat: latitude, lng: longitude, session: session.current }),
+        );
         if (turn === searched.current) {
           setFound(hits);
         }
@@ -145,16 +148,16 @@ export default function MapScreen() {
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [text]);
+  }, [text, lookUp]);
 
   const choose = async (hit: Suggestion) => {
     Keyboard.dismiss();
     setText('');
     setFound([]);
     try {
-      const point = await pointOf(hit.id, session.current);
+      const { lat, lng } = await lookUp(login => api.pointOf(login, hit.id, session.current));
       session.current = newSession();
-      goTo(point);
+      goTo({ latitude: lat, longitude: lng });
     } catch (error: any) {
       setProblem(error.message);
     }

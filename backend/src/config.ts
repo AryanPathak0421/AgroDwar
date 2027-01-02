@@ -41,6 +41,8 @@ if (otpTesters.some(mobile => !/^[6-9]\d{9}$/.test(mobile))) {
   throw new Error('OTP_TESTERS must be mobile numbers of 10 digits with commas between them.');
 }
 
+const mapsKey = process.env.MAPS_API_KEY || null;
+
 export const config = {
   production,
   /** In development only this computer can reach the server, because the test OTP opens every account. */
@@ -59,6 +61,16 @@ export const config = {
           url: process.env.RAZORPAY_URL ?? 'https://api.razorpay.com/v1',
         }
       : null,
+  /** Null: in the app the address is typed. Most questions to Google per day, as it sends a bill. */
+  maps: mapsKey
+    ? {
+        key: mapsKey,
+        perDay: Number(process.env.MAPS_PER_DAY ?? 3000),
+        perUserDay: Number(process.env.MAPS_PER_USER_DAY ?? 200),
+        /** Only for the tests. */
+        url: process.env.MAPS_URL,
+      }
+    : null,
   /** Login requests allowed per minute from one internet address. */
   authPerMinute: Number(process.env.AUTH_PER_MINUTE ?? 10),
 };

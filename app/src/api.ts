@@ -14,6 +14,9 @@ export type AddressInput = {
   lat?: number | null; lng?: number | null;
 };
 export type Address = AddressInput & { id: string };
+/** What the server finds at a point of the map. */
+export type FoundPlace = { line: string; city: string; pin: string; lat: number; lng: number };
+export type Suggestion = { id: string; title: string; text: string };
 export type Me = {
   mobile: string;
   /** Null until the profile page is done. */
@@ -168,6 +171,12 @@ export const api = {
     request<Me>('PUT', `/me/addresses/${id}/default`, token),
   removeAddress: (token: string, id: string) =>
     request<Me>('DELETE', `/me/addresses/${id}`, token),
+  placeAt: (token: string, lat: number, lng: number) =>
+    request<FoundPlace>('POST', '/maps/address', token, { lat, lng }),
+  searchPlaces: (token: string, search: { input: string; lat: number; lng: number; session: string }) =>
+    request<Suggestion[]>('POST', '/maps/search', token, search),
+  pointOf: (token: string, id: string, session: string) =>
+    request<{ lat: number; lng: number }>('POST', '/maps/place', token, { id, session }),
   activity: (token: string) => request<Activity>('GET', '/bookings', token),
   book: (token: string, { kind, ...input }: BookingInput, more: object) =>
     request<Activity & { id: string }>('POST', `/bookings/${kind}`, token, { ...input, ...more }),

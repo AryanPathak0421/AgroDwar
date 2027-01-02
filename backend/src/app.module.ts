@@ -16,6 +16,8 @@ import { BookingsService } from './bookings/bookings.service.js';
 import { CatalogController } from './catalog/catalog.controller.js';
 import { CatalogService } from './catalog/catalog.service.js';
 import { HealthController } from './health.controller.js';
+import { MapsController } from './maps/maps.controller.js';
+import { MapsService } from './maps/maps.service.js';
 import { MeController } from './me/me.controller.js';
 import { MeService } from './me/me.service.js';
 import { PaymentsController } from './payments/payments.controller.js';
@@ -33,6 +35,7 @@ import { PrismaService } from './prisma.service.js';
     HealthController,
     AuthController,
     MeController,
+    MapsController,
     BookingsController,
     PaymentsController,
     CatalogController,
@@ -44,6 +47,7 @@ import { PrismaService } from './prisma.service.js';
     SmsService,
     AuthService,
     MeService,
+    MapsService,
     BookingsService,
     PaymentsService,
     CatalogService,
