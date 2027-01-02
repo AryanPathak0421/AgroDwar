@@ -23,9 +23,9 @@ import { useApp } from '../state/AppState';
 import { useCatalog } from '../state/Catalog';
 import { colors, fonts, shadow } from '../theme';
 
-const quick: { label: string; icon: QuickIconName; route: string; params?: object }[] = [
+const quick: { label: string; icon: QuickIconName; route: string }[] = [
   { label: 'Book Service', icon: 'service', route: 'Services' },
-  { label: 'Buy Plants', icon: 'plants', route: 'Tabs', params: { screen: 'Shop' } },
+  { label: 'Buy Plants', icon: 'plants', route: 'Shop' },
   { label: 'AMC Plans', icon: 'amc', route: 'Amc' },
   { label: 'Rent Tools', icon: 'tools', route: 'Rental' },
 ];
@@ -66,6 +66,7 @@ export default function HomeScreen() {
   const news = Math.max(0, updates - seen);
   const openLink = (link: string) => (link === 'Shop' ? openShop() : navigation.navigate(link));
   const [query, setQuery] = useState('');
+  // New params each time: with the same object a second press would do nothing.
   const openShop = () => navigation.navigate('Tabs', { screen: 'Shop' });
 
   const q = query.trim().toLowerCase();
@@ -167,7 +168,7 @@ export default function HomeScreen() {
                 key={item.label}
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
-                onPress={() => navigation.navigate(item.route, item.params)}
+                onPress={() => openLink(item.route)}
                 style={[s.quickItem, i > 0 && s.quickLine]}
               >
                 <QuickIcon name={item.icon} size={23} />

@@ -125,6 +125,20 @@ test('OTP page rejects a missing or wrong code', async () => {
   expect(has(tree, 'Verify')).toBe(false);
 }, 30000);
 
+test('Buy Plants opens the shop every time', async () => {
+  const tree = await openHome();
+  const shopOpen = () =>
+    tree.root.findAll(
+      n => n.props['aria-selected'] === true && n.findAll(x => x.props.children === 'Shop').length > 0,
+    ).length > 0;
+  for (let i = 0; i < 2; i++) {
+    await press(tree, 'Buy Plants');
+    expect([i, shopOpen()]).toEqual([i, true]);
+    await openTab(tree, 'Home');
+    expect(shopOpen()).toBe(false);
+  }
+}, 30000);
+
 test('every page opens from Home', async () => {
   const pages: [string, string][] = [
     ['Rent Tools', 'Machines for your farm'],
