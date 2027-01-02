@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsNumber, IsOptional,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsNumber, IsObject, IsOptional,
   IsString, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
 import { CHARGES, KINDS, METHODS, VENDOR_KINDS } from '../bookings/rules.js';
@@ -98,7 +98,7 @@ export class QuoteDto {
   @Text('Note', 500)
   note: string;
 }
-class MoneyDto {
+export class MoneyDto {
   @Rupees('Amount')
   amount: number;
 
@@ -129,6 +129,35 @@ export class ChargeDto {
 export class PayoutDto extends MoneyDto {
   @IsString({ message: 'Choose a vendor' })
   vendorId: string;
+}
+class PaidDto {
+  @OneOf('Method', METHODS)
+  method: string;
+
+  @Text('Note', 200, 0)
+  note: string;
+}
+export class SubscribeDto {
+  @IsString({ message: 'Choose a plan' })
+  planId: string;
+
+  @OneOf('Period', ['Monthly', 'Yearly'])
+  period: 'Monthly' | 'Yearly';
+
+  /** What the admin saw; a changed price is not taken silently. */
+  @Rupees('Price')
+  price: number;
+
+  @Matches(DAY, { message: 'Choose the first day' })
+  @IsISO8601({ strict: true }, { message: 'Choose the first day' })
+  startsOn: string;
+
+  /** All of it was paid; null: later. */
+  @OrNull()
+  @ValidateNested()
+  @Type(() => PaidDto)
+  @IsObject({ message: 'Choose if it is paid' })
+  paid: PaidDto | null;
 }
 export class ReplyDto {
   @Text('Reply', 1000)
@@ -283,6 +312,17 @@ export class PlanDto extends ItemDto {
   yearly: number;
 
   @Lines('What is included')
+  points: string[];
+}
+
+export class VendorPlanDto extends ItemDto {
+  @Rupees('Monthly price')
+  monthly: number;
+
+  @Rupees('Yearly price')
+  yearly: number;
+
+  @Lines('What the vendor gets')
   points: string[];
 }
 

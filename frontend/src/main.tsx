@@ -12,6 +12,7 @@ import Reviews from './Reviews';
 import { sections } from './sections';
 import SettingsPage from './SettingsPage';
 import Sidebar, { Icon } from './Sidebar';
+import Subscriptions from './Subscriptions';
 import Support from './Support';
 import './style.css';
 
@@ -45,7 +46,7 @@ function Login({ onLogin }: { onLogin: (email: string) => void }) {
   return (
     <div className="login">
       <form onSubmit={submit}>
-        <div className="brand"><Logo /> Agro Dwar</div>
+        <div className="brand"><Logo /> Agro Total</div>
         <div className="login-body">
           <h1>Admin login</h1>
           <label htmlFor="email">Email</label>
@@ -98,7 +99,7 @@ function App() {
     return () => removeEventListener('hashchange', move);
   }, []);
   useEffect(() => {
-    document.title = email ? `${section.title} · Agro Dwar Admin` : 'Agro Dwar Admin';
+    document.title = email ? `${section.title} · Agro Total Admin` : 'Agro Total Admin';
   }, [email, section]);
   const onLoggedOut = useCallback(() => setEmail(null), []);
   const closeMenu = useCallback(() => setMenu(false), []);
@@ -130,6 +131,8 @@ function App() {
         return <Customers onLoggedOut={onLoggedOut} />;
       case 'payments':
         return <Payments onLoggedOut={onLoggedOut} />;
+      case 'subscriptions':
+        return <Subscriptions key={status} status={status} onLoggedOut={onLoggedOut} />;
       case 'reports':
         return <Reports onLoggedOut={onLoggedOut} />;
       case 'reviews':
@@ -153,7 +156,7 @@ function App() {
         <button className="plain" aria-expanded={menu} aria-controls="sidebar" onClick={() => setMenu(true)}>
           <Icon lines="M4 7h16M4 12h16M4 17h16" /> Menu
         </button>
-        <div className="brand"><Logo /> Agro Dwar</div>
+        <div className="brand"><Logo /> Agro Total</div>
       </header>
       <Sidebar current={section} email={email} problem={leaving} open={menu} onClose={closeMenu} onLogOut={logOut} />
       {page()}

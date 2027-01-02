@@ -328,7 +328,8 @@ test('customers, strangers and other websites cannot use the admin calls', async
     ['PUT', '/lists/products/areca'], ['DELETE', '/lists/products/areca'], ['GET', '/trends'], ['GET', '/lists/vendors'], ['POST', '/photos'], ['GET', '/bookings?kinds=order'],
     ['GET', '/bookings/1001'], ['POST', '/bookings/1001/step'], ['POST', '/bookings/1001/vendor'], ['POST', '/bookings/1001/charge'], ['GET', '/machine-use'],
     ['POST', '/bookings/1001/visit'], ['POST', '/bookings/1001/quote'], ['POST', '/bookings/1001/cancel'],
-    ['POST', '/bookings/1001/payment'], ['GET', '/payments'], ['POST', '/payouts'], ['GET', '/reviews'],
+    ['POST', '/bookings/1001/payment'], ['GET', '/payments'], ['POST', '/payouts'], ['GET', '/subscriptions'],
+    ['POST', '/vendors/x/subscription'], ['POST', '/subscriptions/1/payment'], ['POST', '/subscriptions/1/cancel'], ['GET', '/reviews'],
     ['GET', '/report?from=2027-01-01&to=2027-01-02'], ['GET', '/requests'], ['POST', '/requests/1/reply'],
     ['GET', '/settings'], ['PUT', '/settings'],
   ]) {
@@ -639,6 +640,97 @@ test('vendors: approval, assignment, commission and payout', async () => {
   const both = await Promise.all([pay(700), pay(700)]);
   assert.deepEqual(both.map(r => r.status).sort(), [201, 400]);
   assert.equal(await due(), 19);
+});
+
+test('days of a subscription: month ends, leap years and the state of a vendor', async () => {
+  const { addDays, lastDay, standing } = await import('../dist/admin/admin-subscriptions.service.js');
+  assert.deepEqual(
+    [['2027-01-15', 1], ['2027-01-01', 1], ['2027-01-31', 1], ['2028-01-31', 1], ['2027-12-10', 1], ['2027-03-01', 12], ['2028-02-29', 12]]
+      .map(([day, months]) => lastDay(day, months)),
+    ['2027-02-14', '2027-01-31', '2027-02-28', '2028-02-29', '2028-01-09', '2028-02-29', '2029-02-28'],
+  );
+  assert.equal(addDays('2027-12-31', 1), '2028-01-01');
+  const term = (startsOn, endsOn, cancelledOn = null) => ({ startsOn, endsOn, cancelledOn });
+  const state = (...terms) => standing(terms, '2027-06-10').state;
+  assert.equal(state(), 'none');
+  assert.equal(state(term('2027-06-01', '2027-06-30', '2027-06-02')), 'none');
+  assert.equal(state(term('2027-06-10', '2027-07-09')), 'active');
+  assert.equal(state(term('2027-05-18', '2027-06-17')), 'ending');
+  assert.equal(state(term('2027-05-19', '2027-06-18')), 'active');
+  assert.equal(state(term('2027-05-11', '2027-06-10')), 'ending');
+  assert.equal(state(term('2027-05-10', '2027-06-09')), 'ended');
+  assert.equal(state(term('2027-06-11', '2027-07-10')), 'upcoming');
+  assert.equal(state(term('2027-05-11', '2027-06-10'), term('2027-06-11', '2027-07-10')), 'active');
+});
+
+test('vendor subscriptions: start, pay, renew and stop, never twice', async () => {
+  const a = await boss('sub@example.com');
+  const { addDays, lastDay } = await import('../dist/admin/admin-subscriptions.service.js');
+  const owner = (await a.post('/lists/vendors', {
+    name: 'Green Hands', mobile: '9100000071', city: 'Indore', kinds: ['service'], commission: 10,
+    checked: false, note: '', position: 10, active: false,
+  })).body;
+  const plan = { name: 'Gold', monthly: 499, yearly: 4999, points: ['More bookings'], position: 10, active: true };
+  assert.equal((await a.post('/lists/vendorplans', { ...plan, monthly: 0 })).status, 400);
+  const gold = (await a.post('/lists/vendorplans', plan)).body;
+  const mine = data => data.vendors.find(v => v.id === owner.id);
+  const first = await a.get('/subscriptions');
+  const day = first.today;
+  assert.equal(mine(first).state, 'none');
+  assert.equal(mine(first).next, day);
+
+  const body = { planId: gold.id, period: 'Monthly', price: 499, startsOn: day, paid: null };
+  const start = (change = {}, id = owner.id) => a.post(`/vendors/${id}/subscription`, { ...body, ...change });
+  assert.equal((await start({}, 'nobody')).status, 404);
+  assert.match((await start({ price: 1 })).body.message, /price has changed/);
+  for (const wrong of [{ period: 'Weekly' }, { startsOn: '2027-02-30' }, { startsOn: '2020-01-01' }, { paid: { method: 'Gold' } }, { paid: undefined }]) {
+    assert.equal((await start(wrong)).status, 400, JSON.stringify(wrong));
+  }
+  const both = await Promise.all([start(), start()]);
+  assert.deepEqual(both.map(r => r.status).sort(), [201, 409]);
+  let now = mine(await a.get('/subscriptions'));
+  assert.equal(now.due, 499);
+  assert.equal(now.until, lastDay(day, 1));
+  assert.equal(now.state, 'active');
+
+  const pay = (amount, id = now.terms[0].id) => a.post(`/subscriptions/${id}/payment`, { amount, method: 'UPI', note: 'ref 1' });
+  assert.equal((await pay(500)).status, 409);
+  assert.deepEqual((await Promise.all([pay(300), pay(300)])).map(r => r.status).sort(), [201, 409]);
+  assert.equal(mine((await pay(199)).body).due, 0);
+  assert.equal((await pay(1)).status, 409);
+  assert.equal((await pay(1, 999999)).status, 404);
+
+  // A new price counts for the renewal only.
+  await a.put(`/lists/vendorplans/${gold.id}`, { ...gold, yearly: 5999 });
+  const next = addDays(now.until, 1);
+  const renewed = mine((await start({ period: 'Yearly', price: 5999, startsOn: next, paid: { method: 'Cash', note: '' } })).body);
+  assert.equal(renewed.terms.length, 2);
+  assert.equal(renewed.until, lastDay(next, 12));
+  assert.equal(renewed.due, 0);
+  assert.equal(renewed.terms[1].price, 499);
+
+  const money = await a.get('/payments');
+  assert.equal(money.subscriptions, 499 + 5999);
+  assert.ok(!money.vendors.some(v => v.id === owner.id));
+  assert.equal(money.rows[0].kind, 'subscription');
+  assert.equal(money.rows[0].vendor.name, 'Green Hands');
+  const report = await a.get(`/report?from=${day}&to=${day}`);
+  assert.equal(report.subscriptions, 499 + 5999);
+  assert.equal(report.received, money.received);
+  assert.deepEqual((await a.get('/dashboard')).subscriptions, { active: 1, ending: 0 });
+
+  const stop = id => a.post(`/subscriptions/${id}/cancel`, { reason: 'Left' });
+  assert.equal((await a.post(`/subscriptions/${renewed.terms[0].id}/cancel`, { reason: '' })).status, 400);
+  assert.equal(mine((await stop(renewed.terms[0].id)).body).until, now.until);
+  assert.equal((await stop(renewed.terms[0].id)).status, 409);
+  assert.equal(mine((await stop(renewed.terms[1].id)).body).state, 'none');
+  assert.equal((await a.get('/payments')).subscriptions, 499 + 5999);
+  assert.equal((await start()).status, 201);
+
+  await a.put(`/lists/vendorplans/${gold.id}`, { ...(await a.get('/lists/vendorplans'))[0], active: false });
+  assert.match((await start({ startsOn: next })).body.message, /not offered/);
+  const catalog = (await call('GET', '/catalog')).body;
+  assert.ok(!JSON.stringify(catalog).includes('Gold'));
 });
 
 test('machines: papers, owner, one rental at a time, charges and deposit', async () => {

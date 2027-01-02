@@ -49,7 +49,7 @@ export default function Reports({ onLoggedOut }: PageProps) {
     <main>
       <div className="page-head">
         <h1>Reports</h1>
-        <button disabled={!report?.rows.length} onClick={() => download(report!, `agro-dwar-${from}-to-${to}.csv`)}>Download for Excel</button>
+        <button disabled={!report?.rows.length} onClick={() => download(report!, `agro-total-${from}-to-${to}.csv`)}>Download for Excel</button>
       </div>
       <div className="filters">
         <label>From <input type="date" value={from} max={to} onChange={e => e.target.value && setPeriod({ from: e.target.value, to })} /></label>
@@ -66,6 +66,7 @@ export default function Reports({ onLoggedOut }: PageProps) {
               ['Value', rupees(sum('value')), 'Without cancelled ones and deposits'],
               ['Commission', rupees(sum('commission')), 'From finished bookings with a vendor'],
               ['Received', rupees(report.received), `${rupees(report.refunded)} returned, ${rupees(report.paidOut)} to vendors`],
+              ['Subscriptions', rupees(report.subscriptions), 'Received from vendors'],
             ].map(([title, n, note]) => (
               <div key={title} className="panel"><span>{title}</span><strong>{n}</strong><small>{note}</small></div>
             ))}

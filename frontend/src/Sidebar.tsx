@@ -36,7 +36,7 @@ export default function Sidebar({ current, email, problem, open, onClose, onLogO
     <>
       {open && <div className="shade" onClick={onClose} />}
       <aside id="sidebar" ref={side} className={open ? 'open' : ''}>
-        <div className="brand"><Logo /> Agro Dwar</div>
+        <div className="brand"><Logo /> Agro Total</div>
         <nav aria-label="Sections">
           {groups.map((group, i) => (
             <div key={i} role="group" aria-label={group.title}>

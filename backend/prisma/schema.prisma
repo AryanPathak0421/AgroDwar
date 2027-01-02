@@ -15,21 +15,21 @@ enum AccountKind {
 }
 
 model User {
-  id               String       @id @default(uuid(7)) @db.Uuid
+  id               String           @id @default(uuid(7)) @db.Uuid
   /// Ten digits, without +91.
-  mobile           String       @unique
+  mobile           String           @unique
   /// Empty until the profile page is done.
   name             String?
-  kind             AccountKind  @default(Individual)
+  kind             AccountKind      @default(Individual)
   /// The address that new bookings use.
-  defaultAddressId String?      @unique @db.Uuid
-  defaultAddress   Address?     @relation("DefaultAddress", fields: [defaultAddressId], references: [id], onDelete: SetNull)
-  addresses        Address[]    @relation("UserAddresses")
+  defaultAddressId String?          @unique @db.Uuid
+  defaultAddress   Address?         @relation("DefaultAddress", fields: [defaultAddressId], references: [id], onDelete: SetNull)
+  addresses        Address[]        @relation("UserAddresses")
   sessions         Session[]
   bookings         Booking[]
   requests         SupportRequest[]
-  createdAt        DateTime     @default(now()) @db.Timestamptz
-  updatedAt        DateTime     @updatedAt @db.Timestamptz
+  createdAt        DateTime         @default(now()) @db.Timestamptz
+  updatedAt        DateTime         @updatedAt @db.Timestamptz
 }
 
 model Address {
@@ -213,23 +213,59 @@ model Coupon {
 
 /// `active` means approved: it can be given bookings.
 model Vendor {
-  id         String    @id
-  name       String
-  mobile     String    @unique
-  city       String
+  id            String         @id
+  name          String
+  mobile        String         @unique
+  city          String
   /// Kinds of booking it takes: service, order, rental, drone.
-  kinds      String[]
+  kinds         String[]
   /// Percent of each booking that Agro Dwar keeps.
-  commission Int
+  commission    Int
   /// Papers were seen and are in order.
-  checked    Boolean   @default(false)
-  note       String
-  position   Int
-  active     Boolean   @default(false)
-  bookings   Booking[]
-  payments   Payment[]
-  machines   Machine[]
-  updatedAt  DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  checked       Boolean        @default(false)
+  note          String
+  position      Int
+  active        Boolean        @default(false)
+  bookings      Booking[]
+  payments      Payment[]
+  machines      Machine[]
+  subscriptions Subscription[]
+  updatedAt     DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// What vendors can subscribe to. `active`: offered for new subscriptions.
+model VendorPlan {
+  id        String   @id
+  name      String
+  monthly   Int
+  yearly    Int
+  points    String[]
+  position  Int
+  active    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// One month or year of one vendor; a renewal is a new row. Name and price of the plan are copied.
+model Subscription {
+  id          Int       @id @default(autoincrement())
+  vendorId    String
+  vendor      Vendor    @relation(fields: [vendorId], references: [id])
+  plan        String
+  /// Monthly or Yearly.
+  period      String
+  price       Int
+  /// First and last day in India, such as "2027-01-31".
+  startsOn    String
+  endsOn      String
+  /// The day an admin stopped it.
+  cancelledOn String?
+  reason      String?
+  /// Email of the admin.
+  by          String
+  payments    Payment[]
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+
+  @@index([vendorId])
 }
 
 /// `name` is the title. `place`: "top" or "amc" on Home. `link`: the page it opens.
@@ -280,47 +316,47 @@ model Settings {
 /// Prices, names and the address are copied, so later changes do not alter a booking.
 model Booking {
   /// Shown as AD1001.
-  number      Int              @id @default(autoincrement())
-  userId      String           @db.Uuid
-  user        User             @relation(fields: [userId], references: [id])
+  number        Int              @id @default(autoincrement())
+  userId        String           @db.Uuid
+  user          User             @relation(fields: [userId], references: [id])
   /// Made by the app; the same request sent twice makes one booking.
-  key         String
+  key           String
   /// service, amc, order, rental, drone or b2b.
-  kind        String
-  title       String
-  itemId      String?
-  when        String
-  address     String
+  kind          String
+  title         String
+  itemId        String?
+  when          String
+  address       String
   /// Lines of label and value.
-  details     Json
-  bill        Json
-  total       Int
+  details       Json
+  bill          Json
+  total         Int
   /// Part of `total` that goes back to the customer.
-  deposit     Int              @default(0)
-  coupon      String?
-  payment     String?
+  deposit       Int              @default(0)
+  coupon        String?
+  payment       String?
   /// Product ids and quantities of an order.
-  items       Json?
-  again       Json?
+  items         Json?
+  again         Json?
   /// Index into STEPS.
-  step        Int              @default(0)
-  cancelled   Boolean          @default(false)
-  vendorId    String?
-  vendor      Vendor?          @relation(fields: [vendorId], references: [id])
-  vendorName  String?
-  commission  Int              @default(0)
-  visitsTotal Int?
-  quote       Json?
-  rating      Int?
-  review      String?
-  reviewedAt  DateTime?        @db.Timestamptz
-  doneAt      DateTime?        @db.Timestamptz
-  createdAt   DateTime         @default(now()) @db.Timestamptz
-  events      BookingEvent[]
-  visits      Visit[]
-  payments    Payment[]
+  step          Int              @default(0)
+  cancelled     Boolean          @default(false)
+  vendorId      String?
+  vendor        Vendor?          @relation(fields: [vendorId], references: [id])
+  vendorName    String?
+  commission    Int              @default(0)
+  visitsTotal   Int?
+  quote         Json?
+  rating        Int?
+  review        String?
+  reviewedAt    DateTime?        @db.Timestamptz
+  doneAt        DateTime?        @db.Timestamptz
+  createdAt     DateTime         @default(now()) @db.Timestamptz
+  events        BookingEvent[]
+  visits        Visit[]
+  payments      Payment[]
   paymentOrders PaymentOrder[]
-  requests    SupportRequest[]
+  requests      SupportRequest[]
 
   @@unique([userId, key])
   @@index([kind, createdAt])
@@ -351,23 +387,26 @@ model Visit {
 
 /// Money that was really moved, written down by an admin.
 model Payment {
-  id            Int      @id @default(autoincrement())
-  /// received or refund (with a booking), or payout (with a vendor).
-  kind          String
-  amount        Int
-  method        String
-  note          String
-  bookingNumber Int?
-  booking       Booking? @relation(fields: [bookingNumber], references: [number])
-  vendorId      String?
-  vendor        Vendor?  @relation(fields: [vendorId], references: [id])
+  id             Int           @id @default(autoincrement())
+  /// received or refund (with a booking), payout (to a vendor) or subscription (from a vendor).
+  kind           String
+  amount         Int
+  method         String
+  note           String
+  bookingNumber  Int?
+  booking        Booking?      @relation(fields: [bookingNumber], references: [number])
+  vendorId       String?
+  vendor         Vendor?       @relation(fields: [vendorId], references: [id])
+  subscriptionId Int?
+  subscription   Subscription? @relation(fields: [subscriptionId], references: [id])
   /// Email of the admin, or "Razorpay".
-  by            String
+  by             String
   /// Id of the payment at Razorpay; the same one is never counted twice.
-  gatewayId     String?  @unique
-  at            DateTime @default(now()) @db.Timestamptz
+  gatewayId      String?       @unique
+  at             DateTime      @default(now()) @db.Timestamptz
 
   @@index([bookingNumber])
+  @@index([subscriptionId])
   @@index([at])
 }
 

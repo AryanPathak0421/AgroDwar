@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma.service.js';
 import { check } from '../validation.js';
 import {
   BannerDto, CouponDto, FaqDto, MachineDto, NoticeDto, PlanDto, ProductDto, ServiceDto, SprayDto, VendorDto,
+  VendorPlanDto,
 } from './admin.dto.js';
 
 export const UPLOADS = 'uploads';
@@ -42,6 +43,7 @@ const lists = {
   sprays: { table: 'spray', dto: SprayDto },
   coupons: { table: 'coupon', dto: CouponDto },
   vendors: { table: 'vendor', dto: VendorDto },
+  vendorplans: { table: 'vendorPlan', dto: VendorPlanDto },
   banners: { table: 'banner', dto: BannerDto },
   notices: { table: 'notice', dto: NoticeDto },
   faqs: { table: 'faq', dto: FaqDto },

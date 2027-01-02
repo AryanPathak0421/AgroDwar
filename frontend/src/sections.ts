@@ -38,6 +38,8 @@ export const groups: { title?: string; sections: Section[] }[] = [
     title: 'Money',
     sections: [
       { id: 'payments', title: 'Payments', icon: 'M3 6h18v13H3zM3 10h18M7 15h4' },
+      { id: 'subscriptions', title: 'Subscriptions', icon: 'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5M12 8v4l3 2' },
+      { id: 'vendorplans', title: 'Vendor plans', icon: 'M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01' },
       { id: 'coupons', title: 'Coupons', icon: 'M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM14 7v2M14 11v2M14 15v2' },
       { id: 'reports', title: 'Reports', icon: 'M5 20v-7M12 20V5M19 20v-10M3 20h18' },
     ],

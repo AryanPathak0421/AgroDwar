@@ -1,6 +1,6 @@
 export type Kind =
   | 'products' | 'services' | 'machines' | 'plans' | 'sprays' | 'coupons' | 'vendors' | 'banners'
-  | 'notices' | 'faqs';
+  | 'notices' | 'faqs' | 'vendorplans';
 /** One row of a list; which fields it has depends on the kind, see fields.ts. */
 export type Item = {
   id: string;
@@ -28,6 +28,8 @@ export type Dashboard = {
   waiting: number;
   /** Vendors that are not approved. */
   vendors: number;
+  /** Vendors with a running subscription; `ending` within 7 days. */
+  subscriptions: { active: number; ending: number };
   /** In the last 30 days. */
   received: number;
   refunded: number;
@@ -66,7 +68,7 @@ export type BookingRow = {
 };
 type Line = { label: string; amount: number };
 export type Payment = {
-  id: number; kind: 'received' | 'refund' | 'payout'; amount: number; method: string; note: string;
+  id: number; kind: 'received' | 'refund' | 'payout' | 'subscription'; amount: number; method: string; note: string;
   by: string; at: string;
 };
 export type Booking = {
@@ -116,8 +118,27 @@ export type VendorMoney = Short & { jobs: number; earned: number; paid: number; 
 export type Money = Page<
   Payment & { bookingId: string | null; vendor: Short | null; booking: { title: string; user: Person } | null }
 > & {
-  received: number; refunded: number; paidOut: number; due: number; toReturn: number; vendors: VendorMoney[];
+  received: number; refunded: number; paidOut: number; subscriptions: number; due: number; toReturn: number; vendors: VendorMoney[];
 };
+export type VendorPlan = { id: string; name: string; monthly: number; yearly: number; points: string[] };
+/** One month or year of a vendor. Days are text such as 2027-01-31. */
+export type Term = {
+  id: number; plan: string; period: 'Monthly' | 'Yearly'; price: number; startsOn: string; endsOn: string;
+  cancelledOn: string | null; reason: string | null; by: string; received: number; due: number;
+  payments: { id: number; amount: number; method: string; note: string; at: string }[];
+};
+export type Subscriber = {
+  id: string; name: string; mobile: string; city: string; active: boolean;
+  state: 'active' | 'ending' | 'upcoming' | 'ended' | 'none';
+  /** Last day of all terms. */
+  until: string | null;
+  due: number;
+  /** First day of a renewal without a gap. */
+  next: string;
+  /** Newest first. */
+  terms: Term[];
+};
+export type Subscriptions = { today: string; plans: VendorPlan[]; received: number; vendors: Subscriber[] };
 export type Review = {
   number: number; id: string; title: string; vendorName: string | null; rating: number; review: string;
   reviewedAt: string; user: Person;
@@ -128,7 +149,7 @@ export type Request = {
   createdAt: string; user: Person; bookingId: string | null; booking: { title: string; kind: BookingKind } | null;
 };
 export type Report = {
-  received: number; refunded: number; paidOut: number;
+  received: number; refunded: number; paidOut: number; subscriptions: number;
   kinds: {
     kind: BookingKind; count: number; done: number; open: number; cancelled: number; value: number;
     commission: number;
@@ -202,6 +223,12 @@ export const api = {
     request<Booking>('POST', `/bookings/${number}/${what}`, body),
   payments: (page: number) => request<Money>('GET', '/payments' + ask({ page })),
   payout: (body: object) => request<unknown>('POST', '/payouts', body),
+  subscriptions: () => request<Subscriptions>('GET', '/subscriptions'),
+  subscribe: (vendorId: string, body: object) =>
+    request<Subscriptions>('POST', `/vendors/${encodeURIComponent(vendorId)}/subscription`, body),
+  paySubscription: (id: number, body: object) => request<Subscriptions>('POST', `/subscriptions/${id}/payment`, body),
+  stopSubscription: (id: number, reason: string) =>
+    request<Subscriptions>('POST', `/subscriptions/${id}/cancel`, { reason }),
   report: (from: string, to: string) => request<Report>('GET', '/report' + ask({ from, to })),
   reviews: (page: number) => request<Reviews>('GET', '/reviews' + ask({ page })),
   requests: (state: string, page: number) =>

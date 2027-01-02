@@ -3,7 +3,7 @@ import { api, VendorMoney } from './api';
 import BookingDialog from './BookingDialog';
 import { Dialog, MoneyForm, PageProps, rupees, timeOf, usePages } from './common';
 
-const names = { received: 'Received', refund: 'Returned to customer', payout: 'Paid to vendor' };
+const names = { received: 'Received', refund: 'Returned to customer', payout: 'Paid to vendor', subscription: 'Subscription of vendor' };
 
 export default function Payments({ onLoggedOut }: PageProps) {
   const { data, busy, more, problem, reload } = usePages(api.payments, x => x.id, onLoggedOut);
@@ -23,6 +23,7 @@ export default function Payments({ onLoggedOut }: PageProps) {
               ['Returned', data.refunded, 'To customers, in all'],
               ['Still to return', data.toReturn, 'For cancelled bookings'],
               ['Paid to vendors', data.paidOut, 'In all'],
+              ['Subscriptions', data.subscriptions, 'From vendors, in all'],
             ].map(([title, n, note]) => (
               <div key={title} className="panel"><span>{title}</span><strong>{rupees(n)}</strong><small>{note}</small></div>
             ))}
@@ -60,7 +61,7 @@ export default function Payments({ onLoggedOut }: PageProps) {
                     </td>
                     <td data-label="Method">{p.method}{p.note && <small>{p.note}</small>}</td>
                     <td data-label="Written by">{p.by}</td>
-                    <td data-label="Amount" className="number">{p.kind === 'received' ? '' : '− '}{rupees(p.amount)}</td>
+                    <td data-label="Amount" className="number">{p.kind === 'received' || p.kind === 'subscription' ? '' : '− '}{rupees(p.amount)}</td>
                   </tr>
                 ))}
               </tbody>

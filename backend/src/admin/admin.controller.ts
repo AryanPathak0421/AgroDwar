@@ -12,9 +12,10 @@ import {
 import { AdminBookingsService } from './admin-bookings.service.js';
 import { AdminCatalogService } from './admin-catalog.service.js';
 import { AdminOverviewService } from './admin-overview.service.js';
+import { AdminSubscriptionsService } from './admin-subscriptions.service.js';
 import {
-  AssignDto, BookingsDto, CancelDto, ChargeDto, CustomersDto, LoginDto, PageDto, PaymentDto, PayoutDto, PeriodDto,
-  QuoteDto, ReplyDto, RequestsDto, SettingsDto, StepDto, TrendsDto, VisitDto,
+  AssignDto, BookingsDto, CancelDto, ChargeDto, CustomersDto, LoginDto, MoneyDto, PageDto, PaymentDto, PayoutDto, PeriodDto,
+  QuoteDto, ReplyDto, RequestsDto, SettingsDto, StepDto, SubscribeDto, TrendsDto, VisitDto,
 } from './admin.dto.js';
 
 // Scripts cannot read it, other sites cannot use it, and it goes to these calls only.
@@ -61,6 +62,7 @@ export class AdminController {
     private readonly catalog: AdminCatalogService,
     private readonly bookings: AdminBookingsService,
     private readonly overview: AdminOverviewService,
+    private readonly subscriptions: AdminSubscriptionsService,
   ) {}
 
   @Get('me')
@@ -162,6 +164,26 @@ export class AdminController {
   payout(@Body() body: PayoutDto, @Req() request: AdminRequest) {
     return this.overview.payout(body, request.admin!.email);
   }
+
+  /* Subscriptions of vendors: every change answers with the whole list. */
+
+  @Get('subscriptions')
+  allSubscriptions() {
+    return this.subscriptions.all();
+  }
+  @Post('vendors/:id/subscription')
+  subscribe(@Param('id') id: string, @Body() body: SubscribeDto, @Req() request: AdminRequest) {
+    return this.subscriptions.start(id, body, request.admin!.email);
+  }
+  @Post('subscriptions/:id/payment')
+  paySubscription(@Param('id', ParseIntPipe) id: number, @Body() body: MoneyDto, @Req() request: AdminRequest) {
+    return this.subscriptions.pay(id, body, request.admin!.email);
+  }
+  @Post('subscriptions/:id/cancel')
+  cancelSubscription(@Param('id', ParseIntPipe) id: number, @Body() body: CancelDto) {
+    return this.subscriptions.cancel(id, body);
+  }
+
   @Get('report')
   report(@Query() query: PeriodDto) {
     return this.overview.report(query);

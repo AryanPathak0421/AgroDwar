@@ -5,6 +5,7 @@ import { AdminAuthService } from './admin/admin-auth.service.js';
 import { AdminBookingsService } from './admin/admin-bookings.service.js';
 import { AdminCatalogService } from './admin/admin-catalog.service.js';
 import { AdminOverviewService } from './admin/admin-overview.service.js';
+import { AdminSubscriptionsService } from './admin/admin-subscriptions.service.js';
 import { AdminController, AdminLoginController } from './admin/admin.controller.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthGuard } from './auth/auth.guard.js';
@@ -50,6 +51,7 @@ import { PrismaService } from './prisma.service.js';
     AdminCatalogService,
     AdminBookingsService,
     AdminOverviewService,
+    AdminSubscriptionsService,
     // In this order: the request limit comes before the login check.
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },

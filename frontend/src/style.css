@@ -152,6 +152,8 @@ summary.danger { color: var(--danger); }
 .state { display: inline-block; padding: 2px 10px; border-radius: 9px; background: var(--soft); color: var(--brand); font-size: 13px; font-weight: 600; }
 .state.new { background: #fdeecb; color: #6b4700; }
 .state.open { background: #e3eefb; color: #174a7c; }
+.state.off { background: #eef0ec; color: var(--muted); }
+table.spaced { margin-top: 14px; }
 .state.cancelled { background: #fbe4e4; color: #9b1c1c; }
 
 dialog:not(:has(> form)) { overflow: hidden; }

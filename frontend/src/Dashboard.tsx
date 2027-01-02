@@ -70,10 +70,14 @@ export default function Dashboard({ onLoggedOut }: { onLoggedOut: () => void }) 
           </div>
           <Trends onLoggedOut={onLoggedOut} />
           <h2 className="block-title">Overview</h2>
-          <div className="counts">
+          <div className="counts three">
             {[
               { id: 'payments', title: 'Received', n: rupees(data.received), note: `Last 30 days, ${rupees(data.refunded)} returned` },
               { id: 'customers', title: 'Customers', n: data.customers, note: `${data.newCustomers} new in the last 7 days` },
+              {
+                id: data.subscriptions.ending ? 'subscriptions/ending' : 'subscriptions', title: 'Vendor subscriptions', n: data.subscriptions.active,
+                note: data.subscriptions.ending ? `${data.subscriptions.ending} end within 7 days` : 'None ends within 7 days',
+              },
               { id: 'products', title: 'Products', n: data.products.shown, note: hidden(data.products.hidden) },
               { id: 'services', title: 'Services', n: data.services.shown, note: hidden(data.services.hidden) },
               { id: 'machines', title: 'Machines', n: data.machines.shown, note: hidden(data.machines.hidden) },

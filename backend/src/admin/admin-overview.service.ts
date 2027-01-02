@@ -3,6 +3,7 @@ import { codeOf, isDone, isOpen, KINDS, statusOf, STEPS, today } from '../bookin
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
 import { PAGE } from './admin-bookings.service.js';
+import { standing } from './admin-subscriptions.service.js';
 import type { CustomersDto, PageDto, PayoutDto, PeriodDto, ReplyDto, RequestsDto, SettingsDto, TrendsDto } from './admin.dto.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -46,7 +47,7 @@ export class AdminOverviewService {
         table.count({ where: { active: false } }),
       ]).then(([shown, hidden]) => ({ shown, hidden }));
     const [
-      customers, newCustomers, products, services, machines, soldOut, booked, open, waiting, vendors, money,
+      customers, newCustomers, products, services, machines, soldOut, booked, open, waiting, vendors, money, terms,
     ] = await Promise.all([
       db.user.count(),
       db.user.count({ where: { createdAt: since(7) } }),
@@ -59,6 +60,7 @@ export class AdminOverviewService {
       db.supportRequest.count({ where: { reply: null } }),
       db.vendor.count({ where: { active: false } }),
       db.payment.groupBy({ by: ['kind'], where: { at: since(30) }, _sum: { amount: true } }),
+      db.subscription.findMany({ where: { cancelledOn: null, endsOn: { gte: today() } } }),
     ]);
     const bookings = Object.fromEntries(
       KINDS.map(kind => {
@@ -68,7 +70,11 @@ export class AdminOverviewService {
       }),
     );
     const sum = (kind: string) => money.find(m => m.kind === kind)?._sum.amount ?? 0;
+    const states = [...new Set(terms.map(t => t.vendorId))]
+      .map(id => standing(terms.filter(t => t.vendorId === id)).state);
+    const ending = states.filter(s => s === 'ending').length;
     return {
+      subscriptions: { active: states.filter(s => s === 'active').length + ending, ending },
       customers, newCustomers, products, services, machines, soldOut, booked, bookings, waiting, vendors,
       received: sum('received'),
       refunded: sum('refund'),
@@ -193,6 +199,7 @@ export class AdminOverviewService {
       received: sum('received'),
       refunded: sum('refund'),
       paidOut: sum('payout'),
+      subscriptions: sum('subscription'),
       due,
       toReturn,
       vendors: finished,
@@ -214,7 +221,7 @@ export class AdminOverviewService {
 
   private async vendorMoney(db: Prisma.TransactionClient) {
     const vendors = await db.vendor.findMany({
-      where: { OR: [{ bookings: { some: done } }, { payments: { some: {} } }] },
+      where: { OR: [{ bookings: { some: done } }, { payments: { some: { kind: 'payout' } } }] },
       orderBy: { name: 'asc' },
       select: {
         id: true,
@@ -262,6 +269,7 @@ export class AdminOverviewService {
       received: sum('received'),
       refunded: sum('refund'),
       paidOut: sum('payout'),
+      subscriptions: sum('subscription'),
       kinds: KINDS.map(kind => {
         const list = bookings.filter(b => b.kind === kind);
         const kept = list.filter(b => !b.cancelled);
