@@ -172,6 +172,14 @@ export class SettingsDto {
 
   @Lines('Crops', 30, 1)
   crops: string[];
+
+  @IsOptional()
+  @Whole('Commission of new vendors', 0, 100)
+  vendorCommission?: number;
+
+  @IsOptional()
+  @Rupees('Smallest payout request')
+  minWithdrawal?: number;
 }
 
 /* ---------- Lists that are edited ---------- */

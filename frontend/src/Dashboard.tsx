@@ -65,7 +65,9 @@ export default function Dashboard({ onLoggedOut }: { onLoggedOut: () => void }) 
               work('rentals', 'Machine rentals', ['rental']),
               work('drones', 'Drone bookings', ['drone']),
               { id: 'support', title: 'Support', n: data.waiting, note: 'Waiting for a reply' },
-              { id: 'vendors/hidden', title: 'Vendors', n: data.vendors, note: 'Not approved' },
+              { id: 'vendors/review', title: 'Vendors', n: data.vendors, note: 'Waiting for approval' },
+              { id: 'approvals', title: 'Vendor approvals', n: data.vendorItems, note: 'Rates, products and machines' },
+              { id: 'payouts/pending', title: 'Payouts', n: data.payouts, note: 'Asked for by vendors' },
             ].map(card)}
           </div>
           <Trends onLoggedOut={onLoggedOut} />

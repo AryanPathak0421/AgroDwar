@@ -28,10 +28,17 @@ export const groups: { title?: string; sections: Section[] }[] = [
     ],
   },
   {
-    title: 'People',
+    title: 'Vendors',
+    sections: [
+      { id: 'vendors', title: 'Vendors', icon: 'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6' },
+      { id: 'approvals', title: 'Vendor approvals', icon: 'M6 4h12v17H6zM9 13l2 2 4-5' },
+      { id: 'payouts', title: 'Payouts', icon: 'M3 7h18v12H3zM3 7l3-3h12v3M16 13h2' },
+    ],
+  },
+  {
+    title: 'Customers',
     sections: [
       { id: 'customers', title: 'Customers', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3-6 8-6s8 2 8 6' },
-      { id: 'vendors', title: 'Vendors', icon: 'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6' },
     ],
   },
   {

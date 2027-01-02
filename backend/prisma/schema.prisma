@@ -105,6 +105,11 @@ model Product {
   /// Icon in the app for a product without a photo.
   icon      String?
   soldOut   Boolean  @default(false)
+  /// Who sells it; null: Agro Dwar itself.
+  vendorId  String?
+  vendor    Vendor?  @relation(fields: [vendorId], references: [id])
+  /// Pieces left; null: not counted.
+  stock     Int?
   position  Int
   home      Int?
   active    Boolean  @default(true)
@@ -213,24 +218,128 @@ model Coupon {
 
 /// `active` means approved: it can be given bookings.
 model Vendor {
-  id            String         @id
+  id            String          @id
   name          String
-  mobile        String         @unique
+  mobile        String          @unique
   city          String
   /// Kinds of booking it takes: service, order, rental, drone.
   kinds         String[]
   /// Percent of each booking that Agro Dwar keeps.
   commission    Int
   /// Papers were seen and are in order.
-  checked       Boolean        @default(false)
+  checked       Boolean         @default(false)
   note          String
   position      Int
-  active        Boolean        @default(false)
+  active        Boolean         @default(false)
+  /// The person; `name` is the business.
+  ownerName     String          @default("")
+  address       String          @default("")
+  pin           String          @default("")
+  /// Works within so many km.
+  radius        Int             @default(10)
+  days          String[]        @default([])
+  opens         String          @default("")
+  closes        String          @default("")
+  /// Bank account that payouts go to.
+  holder        String          @default("")
+  account       String          @default("")
+  ifsc          String          @default("")
+  gst           String          @default("")
+  /// File name of each paper. The files are private, see src/vendor/rules.ts.
+  papers        Json            @default("{}")
+  /// Kinds that an approved vendor wants from now on; empty: no change asked.
+  askedKinds    String[]        @default([])
+  /// Takes new requests.
+  online        Boolean         @default(false)
+  /// Sent the registration.
+  submittedAt   DateTime?       @db.Timestamptz
+  approvedAt    DateTime?       @db.Timestamptz
+  /// Why the registration was refused.
+  rejected      String?
+  /// Id of the newest notice that was read.
+  seenNotice    Int             @default(0)
   bookings      Booking[]
   payments      Payment[]
   machines      Machine[]
+  products      Product[]
+  sessions      VendorSession[]
+  items         VendorItem[]
+  withdrawals   Withdrawal[]
+  notices       VendorNotice[]
   subscriptions Subscription[]
-  updatedAt     DateTime       @default(now()) @updatedAt @db.Timestamptz(3)
+  updatedAt     DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+/// One login of a vendor on one phone. Only a hash of the token is kept.
+model VendorSession {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  vendorId  String
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([vendorId])
+}
+
+/// What a vendor offers. For a service or drone it is an own rate for something of the admin's
+/// catalog (`baseId`). For a product (order) or machine (rental) the approved one is also a row
+/// with the same id in Product or Machine.
+model VendorItem {
+  id          String   @id
+  vendorId    String
+  vendor      Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  /// service, order, rental or drone.
+  kind        String
+  baseId      String?
+  /// What the vendor sent last.
+  data        Json
+  /// What was approved last; customers see this. Null: never approved.
+  live        Json?
+  /// pending, approved or rejected: about `data`.
+  status      String   @default("pending")
+  reason      String?
+  available   Boolean  @default(true)
+  requestedAt DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@unique([vendorId, kind, baseId])
+  @@index([status, requestedAt])
+}
+
+/// A vendor asks for money. The account is copied, so a later change does not alter it.
+model Withdrawal {
+  id        Int       @id @default(autoincrement())
+  vendorId  String
+  vendor    Vendor    @relation(fields: [vendorId], references: [id])
+  amount    Int
+  /// pending, paid or rejected.
+  status    String    @default("pending")
+  holder    String
+  account   String
+  ifsc      String
+  /// Why it was refused.
+  reason    String?
+  /// The payout that settled it.
+  paymentId Int?      @unique
+  payment   Payment?  @relation(fields: [paymentId], references: [id])
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  decidedAt DateTime? @db.Timestamptz
+
+  @@index([vendorId])
+  @@index([status, createdAt])
+}
+
+/// News for one vendor.
+model VendorNotice {
+  id            Int      @id @default(autoincrement())
+  vendorId      String
+  vendor        Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  text          String
+  bookingNumber Int?
+  at            DateTime @default(now()) @db.Timestamptz
+
+  @@index([vendorId, id])
 }
 
 /// What vendors can subscribe to. `active`: offered for new subscriptions.
@@ -306,11 +415,15 @@ model Faq {
 
 /// One row.
 model Settings {
-  id          Int      @id @default(1)
-  deliveryFee Int
-  freeFrom    Int
-  crops       String[]
-  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  id               Int      @id @default(1)
+  deliveryFee      Int
+  freeFrom         Int
+  crops            String[]
+  /// Percent for a new vendor; each vendor can have another one.
+  vendorCommission Int      @default(10)
+  /// Smallest amount that a vendor can ask for.
+  minWithdrawal    Int      @default(500)
+  updatedAt        DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 }
 
 /// Prices, names and the address are copied, so later changes do not alter a booking.
@@ -345,6 +458,15 @@ model Booking {
   vendor        Vendor?          @relation(fields: [vendorId], references: [id])
   vendorName    String?
   commission    Int              @default(0)
+  /// The price is of this vendor, so nobody else can do it.
+  direct        Boolean          @default(false)
+  /// Ids of vendors that did not want it.
+  passedBy      String[]         @default([])
+  /// The customer tells it to the vendor when the work is done.
+  code          String?
+  codeTries     Int              @default(0)
+  /// Photos of the finished work or of damage.
+  photos        String[]         @default([])
   visitsTotal   Int?
   quote         Json?
   rating        Int?
@@ -385,10 +507,11 @@ model Visit {
   @@index([bookingNumber])
 }
 
-/// Money that was really moved, written down by an admin.
+/// Money that was really moved, written down by an admin, or cash that a vendor took.
 model Payment {
   id             Int           @id @default(autoincrement())
-  /// received or refund (with a booking), payout (to a vendor) or subscription (from a vendor).
+  /// received or refund (with a booking), payout (to a vendor), payin or subscription (from a vendor).
+  /// With both a booking and a vendor, the vendor took the cash and has it.
   kind           String
   amount         Int
   method         String
@@ -397,9 +520,10 @@ model Payment {
   booking        Booking?      @relation(fields: [bookingNumber], references: [number])
   vendorId       String?
   vendor         Vendor?       @relation(fields: [vendorId], references: [id])
+  withdrawal     Withdrawal?
   subscriptionId Int?
   subscription   Subscription? @relation(fields: [subscriptionId], references: [id])
-  /// Email of the admin, or "Razorpay".
+  /// Email of the admin, "Razorpay" or "Vendor".
   by             String
   /// Id of the payment at Razorpay; the same one is never counted twice.
   gatewayId      String?       @unique
