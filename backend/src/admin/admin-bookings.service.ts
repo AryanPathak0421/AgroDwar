@@ -2,10 +2,12 @@ import { randomInt } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ACCEPTED, freeMachine, RETURNED, takeMachine } from '../bookings/machines.js';
 import {
-  CODE_AT, CODED, codeOf, DEPOSIT, isDone, isOpen, KINDS, type Line, QUOTED, type Quote, statusOf, STEPS, stepsOf, sumOf, vendorKind,
+  CODE_AT, CODED, codeOf, DEPOSIT, isDone, isOpen, KINDS, type Line, MORE_RENT, QUOTED, type Quote, statusOf, STEPS, stepsOf, sumOf, vendorKind,
   VISITS_RUNNING,
 } from '../bookings/rules.js';
-import type { Booking, Prisma } from '../generated/prisma/client.js';
+import { enter, settle } from '../finance/ledger.js';
+import { percentOf, splitOf } from '../finance/split.js';
+import type { Booking, Prisma, Vendor } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
 import { returnStock, tell } from '../vendor/rules.js';
 import type {
@@ -17,6 +19,39 @@ const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 const total = (list: { kind: string; amount: number }[], kind: string) =>
   list.reduce((sum, p) => sum + (p.kind === kind ? p.amount : 0), 0);
 export const conflict = () => new ConflictException('This booking has changed meanwhile. Please look at it again');
+
+/** Refunds that Razorpay has not finished. */
+export const COMING = ['started', 'pending'];
+/** What can still go back to the customer through Razorpay, by payment. */
+export function refundable(
+  payments: { kind: string; amount: number; gatewayId: string | null }[],
+  refunds: { gatewayPayment: string; amount: number; status: string }[],
+) {
+  const coming = refunds.filter(r => COMING.includes(r.status)).reduce((sum, r) => sum + r.amount, 0);
+  let kept = total(payments, 'received') - total(payments, 'refund') - coming;
+  return payments.flatMap(p => {
+    if (p.kind !== 'received' || !p.gatewayId) {
+      return [];
+    }
+    const back = refunds.reduce((sum, r) => sum + (r.gatewayPayment === p.gatewayId && r.status !== 'failed' ? r.amount : 0), 0);
+    const left = Math.max(0, Math.min(p.amount - back, kept));
+    kept -= left;
+    return left ? [{ id: p.gatewayId, left }] : [];
+  });
+}
+/** Once all of it is paid the vendor gets the request. */
+export async function paidUp(tx: Prisma.TransactionClient, b: Booking) {
+  if (!b.awaitingPayment || b.cancelled) {
+    return;
+  }
+  const payments = await tx.payment.findMany({ where: { bookingNumber: b.number } });
+  if (total(payments, 'received') >= b.total) {
+    await tx.booking.update({ where: { number: b.number }, data: { awaitingPayment: false } });
+    if (b.vendorId) {
+      await tell(tx, b.vendorId, `New request: ${b.title}`, b.number);
+    }
+  }
+}
 
 type Work = (tx: Prisma.TransactionClient, b: Booking) => Promise<unknown>;
 
@@ -85,7 +120,9 @@ export class AdminBookingsService {
       where: { number },
       include: {
         user: { select: { name: true, mobile: true, kind: true } },
-        events: { orderBy: { id: 'asc' }, select: { id: true, text: true, own: true, at: true } },
+        events: { orderBy: { id: 'asc' }, select: { id: true, text: true, own: true, office: true, at: true } },
+        lines: { orderBy: { id: 'asc' } },
+        refunds: { orderBy: { id: 'asc' } },
         visits: { orderBy: { id: 'asc' }, select: { id: true, text: true, at: true } },
         payments: { orderBy: { id: 'asc' } },
         requests: { orderBy: { id: 'asc' } },
@@ -101,8 +138,21 @@ export class AdminBookingsService {
     });
     const { key: _, userId: __, ...rest } = b;
     const next = this.next(b);
+    const online = b.payments.filter(p => p.kind === 'received' && p.gatewayId);
+    const split = splitOf(b, b.lines);
     return {
       ...rest,
+      /** How the money is shared; an estimate until the booking is finished and paid. */
+      split: b.vendorId
+        ? b.settledAt
+          ? { price: b.vendorAmount + b.platformAmount, vendor: b.vendorAmount, platform: b.platformAmount }
+          : { price: split.price, vendor: split.vendor, platform: split.platform }
+        : null,
+      lines: b.lines.map((l, i) => ({
+        ...l, rate: b.specialRate ?? l.rate, commission: b.vendorId ? l.commission ?? split.commissions[i] : null,
+      })),
+      refundable: refundable(b.payments, b.refunds).reduce((sum, p) => sum + p.left, 0),
+      paidOnline: online.length > 0,
       id: codeOf(number),
       steps: stepsOf(b.kind),
       status: statusOf(b),
@@ -117,17 +167,26 @@ export class AdminBookingsService {
     };
   }
 
-  step(number: number, { from }: StepDto) {
+  step(number: number, { from }: StepDto, by: string) {
     return this.change(number, async (tx, b) => {
       if (b.step !== from) {
         throw conflict();
       }
-      await this.advance(tx, b);
+      await this.advance(tx, b, by);
     });
   }
 
+  /** The percent a booking gets along with its vendor. One of before the categories has no lines. */
+  async terms(tx: Prisma.TransactionClient, number: number, v: Vendor) {
+    const lines = await tx.bookingLine.findMany({ where: { bookingNumber: number } });
+    return {
+      vendor: { connect: { id: v.id } }, vendorName: v.name, specialRate: v.specialRate,
+      commission: percentOf(v.specialRate, lines, v.commission),
+    };
+  }
+
   /** One step further, with everything that belongs to it. `data` is saved along with it. */
-  async advance(tx: Prisma.TransactionClient, b: Booking, data: Prisma.BookingUpdateInput = {}) {
+  async advance(tx: Prisma.TransactionClient, b: Booking, by: string, data: Prisma.BookingUpdateInput = {}) {
     const { number } = b;
     const next = this.next(b);
     if (next === null) {
@@ -147,12 +206,18 @@ export class AdminBookingsService {
         }
       }
     }
-    await this.save(tx, b, { ...data, step: next, doneAt: done ? new Date() : null }, stepsOf(b.kind)[next]);
+    // The office may go on before the payment has come.
+    await this.save(
+      tx, b, { ...data, step: next, awaitingPayment: false, doneAt: done ? new Date() : null }, stepsOf(b.kind)[next],
+    );
     if (next === CODE_AT && CODED.includes(b.kind) && b.vendorId && !b.code) {
       const code = String(randomInt(10_000)).padStart(4, '0');
       await this.save(
         tx, b, { code }, `Your completion code is ${code}. Tell it to the vendor only when everything is done`,
       );
+    }
+    if (done) {
+      await settle(tx, number, by);
     }
   }
 
@@ -164,7 +229,7 @@ export class AdminBookingsService {
       if (vendorId === null) {
         await tx.booking.update({
           where: { number },
-          data: { vendorId: null, vendorName: null, commission: 0 },
+          data: { vendorId: null, vendorName: null, commission: 0, specialRate: null },
         });
         return;
       }
@@ -175,8 +240,7 @@ export class AdminBookingsService {
         throw new BadRequestException('This vendor is not approved for this booking');
       }
       await this.save(
-        tx, b,
-        { vendor: { connect: { id: vendor.id } }, vendorName: vendor.name, commission: vendor.commission },
+        tx, b, { ...(await this.terms(tx, number, vendor)), awaitingPayment: false },
         `${vendor.name} will take care of this`,
       );
       await tell(tx, vendor.id, `New job from the office: ${b.title}`, number);
@@ -204,6 +268,7 @@ export class AdminBookingsService {
         { step: QUOTED, bill: lines, total: sumOf(lines), quote: { version, status: 'sent', bill: lines, note } },
         version > 1 ? 'New quotation' : 'Quotation shared',
       );
+      await tx.bookingLine.updateMany({ where: { bookingNumber: number }, data: { amount: sumOf(lines) } });
     }, vendorId);
   }
 
@@ -214,7 +279,7 @@ export class AdminBookingsService {
       }
       await this.save(tx, b, { cancelled: true }, `Cancelled: ${reason}`);
       await this.release(tx, b);
-      if (b.vendorId) {
+      if (b.vendorId && !b.awaitingPayment) {
         await tell(tx, b.vendorId, `${codeOf(number)} was cancelled by the office: ${reason}`, number);
       }
     });
@@ -255,6 +320,12 @@ export class AdminBookingsService {
       { bill, deposit, total: sumOf(bill) },
       `${label}, ${rupees(amount)} ${kept ? 'taken from the deposit' : 'added to the bill'}`,
     );
+    const line = MORE_RENT.includes(reason) && (await tx.bookingLine.findFirst({ where: { bookingNumber: number } }));
+    if (line) {
+      await tx.bookingLine.create({
+        data: { bookingNumber: number, itemId: line.itemId, name: label, category: line.category, rate: line.rate, amount },
+      });
+    }
     return { deposit, total: sumOf(bill) };
   }
 
@@ -262,18 +333,20 @@ export class AdminBookingsService {
   pay(number: number, { kind, amount, method, note }: PaymentDto, by: string) {
     return this.change(number, async (tx, b) => {
       const before = await tx.payment.findMany({ where: { bookingNumber: number } });
-      const kept = total(before, 'received') - total(before, 'refund');
+      const coming = await tx.refund.findMany({ where: { bookingNumber: number, status: { in: COMING } } });
+      const kept = total(before, 'received') - total(before, 'refund') - coming.reduce((sum, r) => sum + r.amount, 0);
       if (kind === 'refund' && amount > kept) {
         throw new BadRequestException(`Only ${rupees(kept)} was received and not yet returned`);
       }
       if (kind === 'received' && (b.cancelled || total(before, 'received') + amount > b.total)) {
         throw new BadRequestException('This is more than the bill of this booking');
       }
+      const payment = await tx.payment.create({ data: { kind, amount, method, note, by, bookingNumber: number } });
       await this.save(
-        tx, b,
-        { payments: { create: { kind, amount, method, note, by } } },
-        kind === 'refund' ? `${rupees(amount)} returned to you` : `Payment of ${rupees(amount)} received`,
+        tx, b, {}, kind === 'refund' ? `${rupees(amount)} returned to you` : `Payment of ${rupees(amount)} received`,
       );
+      await paidUp(tx, b);
+      await enter(tx, payment);
     });
   }
 

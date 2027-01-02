@@ -17,6 +17,7 @@ const env = {
   // A stand-in for Razorpay, see test/api.test.mjs.
   RAZORPAY_KEY_ID: 'rzp_test_only',
   RAZORPAY_KEY_SECRET: 'only-for-tests',
+  RAZORPAY_WEBHOOK_SECRET: 'hook-only-for-tests',
   RAZORPAY_URL: 'http://127.0.0.1:5443',
   // And one for Google Maps.
   MAPS_API_KEY: 'maps-only-for-tests',

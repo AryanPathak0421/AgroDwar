@@ -13,7 +13,7 @@ import { PRIVATE } from '../photos.js';
 import { VendorAuthService, VendorGuard, type VendorRequest } from './vendor-auth.service.js';
 import { VendorJobsService } from './vendor-jobs.service.js';
 import {
-  AvailableDto, JobPhotosDto, OnlineDto, ProfileDto, RejectDto, VendorStepDto, WithdrawDto,
+  AvailableDto, JobPhotosDto, OnlineDto, PayDetailsDto, ProfileDto, RejectDto, VendorStepDto, WithdrawDto,
 } from './vendor.dto.js';
 import { VendorService } from './vendor.service.js';
 
@@ -63,6 +63,11 @@ export class VendorController {
   @Put('profile')
   async saveProfile(@Req() { vendor }: VendorRequest, @Body() body: ProfileDto) {
     await this.vendor.saveProfile(vendor!, body);
+    return this.vendor.state(vendor!.id);
+  }
+  @Put('pay-details')
+  async savePayDetails(@Req() { vendor }: VendorRequest, @Body() body: PayDetailsDto) {
+    await this.vendor.savePayDetails(vendor!, body);
     return this.vendor.state(vendor!.id);
   }
   @Put('online')
@@ -147,8 +152,8 @@ export class VendorController {
   }
 
   @Post('withdrawals')
-  async withdraw(@Req() { vendor }: VendorRequest, @Body() { amount }: WithdrawDto) {
-    await this.vendor.withdraw(vendor!, amount);
+  async withdraw(@Req() { vendor }: VendorRequest, @Body() body: WithdrawDto) {
+    await this.vendor.withdraw(vendor!, body);
     return this.vendor.state(vendor!.id);
   }
 }

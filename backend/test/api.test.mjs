@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import { promisify } from 'node:util';
 import { readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -11,6 +12,9 @@ import { PrismaService } from '../dist/prisma.service.js';
 /** Answers like Razorpay: `gateway.pay(order, change)` is a customer who pays. */
 const gateway = {
   orders: new Map(),
+  refunds: [],
+  /** How the next refunds go: processed, pending, refused or lost (done, but no answer). */
+  refundAs: 'processed',
   made: 0,
   down: false,
   pay(id, change) {
@@ -22,7 +26,7 @@ const fake = createServer(async (request, response) => {
   let text = '';
   for await (const part of request) text += part;
   const right = request.headers.authorization === `Basic ${Buffer.from('rzp_test_only:only-for-tests').toString('base64')}`;
-  const [, what, id, action] = request.url.split('/');
+  const [, what, id, action] = request.url.split('?')[0].split('/');
   let answer;
   if (right && !gateway.down) {
     if (what === 'orders' && !id) {
@@ -33,6 +37,17 @@ const fake = createServer(async (request, response) => {
     } else if (action === 'capture') {
       answer = [...gateway.orders.values()].flatMap(o => o.payments).find(p => p.id === id);
       answer.status = 'captured';
+    } else if (action === 'refund') {
+      const body = JSON.parse(text);
+      if (gateway.refundAs === 'refused') {
+        response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { description: 'Not enough balance' } }));
+        return;
+      }
+      const made = { id: `rfnd_${++gateway.made}`, payment: id, ...body, status: gateway.refundAs === 'pending' ? 'pending' : 'processed' };
+      gateway.refunds.push(made);
+      answer = gateway.refundAs === 'lost' ? undefined : made;
+    } else if (action === 'refunds') {
+      answer = { items: gateway.refunds.filter(x => x.payment === id) };
     }
   }
   response.writeHead(answer ? 200 : 500, { 'content-type': 'application/json' }).end(JSON.stringify(answer ?? {}));
@@ -352,7 +367,7 @@ test('admin login: cookie is locked down, wrong details and logout are refused',
   assert.match(right.setCookie, /HttpOnly/);
   assert.match(right.setCookie, /SameSite=Strict/);
   const cookie = right.setCookie.split(';')[0];
-  assert.deepEqual((await admin('GET', '/me', null, cookie)).body, { email: 'a@example.com' });
+  assert.deepEqual((await admin('GET', '/me', null, cookie)).body.role, 'super');
   assert.equal((await admin('POST', '/logout', null, cookie)).status, 204);
   assert.equal((await admin('GET', '/me', null, cookie)).status, 401);
 });
@@ -384,6 +399,9 @@ test('customers, strangers and other websites cannot use the admin calls', async
     ['GET', '/settings'], ['PUT', '/settings'], ['GET', '/vendors'], ['GET', '/vendors/x'], ['POST', '/vendors/x/decision'],
     ['PUT', '/vendors/x/commission'], ['POST', '/vendors/x/payin'], ['GET', `/papers/${'a'.repeat(24)}.png`],
     ['GET', '/vendor-items'], ['POST', '/vendor-items/x/decision'], ['GET', '/withdrawals'], ['POST', '/withdrawals/1/decision'],
+    ['POST', '/withdrawals/1/approve'], ['GET', '/categories'], ['POST', '/categories'], ['PUT', '/categories/1'], ['GET', '/ledger'],
+    ['GET', '/finance-report?from=2027-01-01&to=2027-01-02'], ['POST', '/vendors/x/offset'], ['POST', '/bookings/1001/refund'],
+    ['GET', '/team'], ['POST', '/team'], ['PUT', '/team/x'], ['GET', '/audit'],
   ]) {
     const body = method === 'GET' ? null : fern;
     assert.equal((await admin(method, path, body)).status, 401, path);
@@ -685,7 +703,12 @@ test('vendors: approval, assignment, commission and payout', async () => {
   assert.equal((await c.first()).visits.length, 2);
   await a.post(`${path}/step`, { from: 2 });
 
-  const due = async () => (await a.get('/payments')).vendors.find(v => v.id === added.id).due;
+  const money = async () => (await a.get('/payments')).vendors.find(v => v.id === added.id);
+  const due = async () => (await money()).wallet;
+  // Nothing in the wallet before the customer has paid.
+  assert.deepEqual([(await money()).waiting, await due()], [719, 0]);
+  assert.equal((await a.post('/payouts', { vendorId: added.id, amount: 1, method: 'UPI', note: '' })).status, 400);
+  await a.post(`${path}/payment`, { kind: 'received', amount: 799, method: 'UPI', note: '' });
   assert.equal(await due(), 719);
   const pay = amount => a.post('/payouts', { vendorId: added.id, amount, method: 'UPI', note: '' });
   assert.equal((await pay(720)).status, 400);
@@ -850,7 +873,8 @@ test('machines: papers, owner, one rental at a time, charges and deposit', async
   assert.equal((await charge(first, 'Fuel', 100, 'deposit')).status, 400);
   assert.equal((await a.post(`${first}/step`, { from: 3 })).body.open, false);
   assert.equal((await a.get('/machine-use'))[saved.id].earned, 7100);
-  assert.equal((await a.get('/payments')).vendors.find(v => v.id === owner.id).due, 6390);
+  // 10% of the rent and the extra day; nothing of delivery and damage.
+  assert.equal((await a.get('/payments')).vendors.find(v => v.id === owner.id).wallet, 6500);
 
   // Cancelled after it was accepted: free again. One that only waits changes nothing.
   await a.post(`${second}/step`, { from: 0 });
@@ -1095,7 +1119,7 @@ async function approved(a, mobile, change) {
   const v = await partner(mobile);
   const saved = await v.put('/profile', await profileOf(v, change));
   assert.equal(saved.status, 200, saved.body.message);
-  assert.equal((await decideVendor(a, v, { decision: 'approve', commission: 10 })).status, 200);
+  assert.equal((await decideVendor(a, v, { decision: 'approve' })).status, 200);
   assert.equal((await v.put('/online', { online: true })).body.online, true);
   return v;
 }
@@ -1145,7 +1169,7 @@ test('vendor app: register, papers stay private, refuse, approve, suspend', asyn
   const { updatedAt } = await a.get(`/vendors/${id}`);
   await v.put('/profile', profile);
   assert.equal((await a.post(`/vendors/${id}/decision`, { decision: 'approve', updatedAt })).status, 409);
-  await decideVendor(a, v, { decision: 'approve', commission: 15 });
+  await decideVendor(a, v, { decision: 'approve', specialRate: 15 });
   const ok = await v.state();
   assert.deepEqual([ok.status, ok.commission, ok.unseen], ['approved', 15, 2]);
   assert.equal((await v.post('/notices/read')).body.unseen, 0);
@@ -1178,7 +1202,9 @@ test("vendor app: a service at the vendor's own rate, from approval to payout", 
   await v.put(`/items/${id}`, { price: 700 });
   await decideItem(a, id);
   const sample = (await call('GET', '/catalog')).body.services[0];
-  assert.deepEqual(Object.keys(await shown()).sort(), Object.keys(sample).sort());
+  const { seller, ...rest } = await shown();
+  assert.deepEqual(Object.keys(rest).sort(), Object.keys(sample).sort());
+  assert.deepEqual(seller, { id: await v.id(), name: 'Ravi Garden Care' });
   assert.deepEqual([(await shown()).name, (await shown()).price], [`${base.name} by Ravi Garden Care`, 700]);
   // A new rate waits; the old one stays.
   await v.put(`/items/${id}`, { price: 1000 });
@@ -1192,6 +1218,11 @@ test("vendor app: a service at the vendor's own rate, from approval to payout", 
   const made = await c.book('service', input);
   assert.equal(made.status, 201, made.body.message);
   const b = made.body.id;
+  // To be paid online: the vendor does not see it before.
+  assert.equal(made.body.bookings[0].awaitingPayment, true);
+  assert.equal(job(await v.state(), b), undefined);
+  assert.equal((await v.post(`/jobs/${b}/accept`)).status, 409);
+  await db.booking.update({ where: { number: num(b) }, data: { awaitingPayment: false } });
   const request = job(await v.state(), b);
   assert.deepEqual([request.customer, request.mobile, request.address, request.step], [null, null, 'Indore - 452001', 0]);
   const taken = job((await v.post(`/jobs/${b}/accept`)).body, b);
@@ -1211,7 +1242,7 @@ test("vendor app: a service at the vendor's own rate, from approval to payout", 
 
   // Nothing to take out until the customer has paid.
   let money = (await v.state()).money;
-  assert.deepEqual([money.earned, money.waiting, money.available], [900, 900, 0]);
+  assert.deepEqual([money.earned, money.waiting, money.available], [0, 900, 0]);
   await a.post(`/bookings/${num(b)}/payment`, { kind: 'received', amount: 1000, method: 'UPI', note: '' });
   assert.equal((await v.post('/withdrawals', { amount: 499 })).status, 400);
   assert.equal((await v.post('/withdrawals', { amount: 901 })).status, 400);
@@ -1246,7 +1277,7 @@ test('vendor app: open requests go to the first vendor of the city who accepts',
     await offer(a, v, 'service', { baseId: base.id, price: 500 });
   }
   const book = async () =>
-    (await c.book('service', { serviceId: base.id, vendorId: null, when: 'Tomorrow', note: '', total: base.price })).body.id;
+    (await c.book('service', { serviceId: base.id, vendorId: null, when: 'Tomorrow', note: '', total: base.price, payment: 'Cash' })).body.id;
   const b = await book();
   assert.ok(job(await one.state(), b) && job(await two.state(), b));
   assert.equal(job(await far.state(), b), undefined);
@@ -1356,14 +1387,15 @@ test('vendor app: own machine with damage, and drone spraying with a photo', asy
   assert.match((await v.step(b, 3)).body.message, /return the deposit of ₹700/);
   await a.post(`/bookings/${num(b)}/payment`, { kind: 'refund', amount: 700, method: 'UPI', note: '' });
   assert.equal((await v.step(b, 3)).status, 201);
-  assert.equal((await v.state()).money.available, 990);
+  // 10% of the rent only: the damage charge makes good what broke.
+  assert.equal((await v.state()).money.available, 1020);
   assert.equal((await v.del(`/items/${id}`)).status, 200);
   assert.ok(!(await call('GET', '/catalog')).body.machines.some(x => x.id === id));
 
   const spray = (await v.state()).choices.drone[0];
   const own = await offer(a, v, 'drone', { baseId: spray.id, price: 400 });
   const flight = await c.book('drone', {
-    sprayId: own, crop: catalog.settings.crops[0], area: 2, unit: 'Acre', when: 'Tomorrow', total: 800,
+    sprayId: own, crop: catalog.settings.crops[0], area: 2, unit: 'Acre', when: 'Tomorrow', total: 800, payment: 'Cash',
   });
   assert.equal(flight.status, 201, flight.body.message);
   const d = flight.body.id;
@@ -1414,4 +1446,378 @@ test('broadcasts reach only those they are for', async () => {
   assert.equal((await a.del(`/broadcasts/${rows[0].id}`)).status, 204);
   assert.equal((await a.del(`/broadcasts/${rows[0].id}`)).status, 404);
   assert.deepEqual(await inApp(), ['Holiday']);
+});
+
+/* ---------- Marketplace: categories, ledger, refunds, roles ---------- */
+
+/** What the ledger has for a vendor: wallet and owed. */
+const walletOf = async v => {
+  const { money } = await v.state();
+  return [money.wallet, money.owed];
+};
+/** From accepted to done, with the code of the customer. */
+async function finish(v, id) {
+  assert.equal((await v.post(`/jobs/${id}/accept`)).status, 201);
+  let from = 1;
+  while (!(await codeFor(id))) {
+    assert.equal((await v.step(id, from++)).status, 201);
+  }
+  const done = await v.step(id, from, { code: await codeFor(id) });
+  assert.equal(done.status, 201, done.body.message);
+}
+async function payOnline(c, id) {
+  const { order } = (await c.post(`/bookings/${id}/pay`)).body;
+  gateway.pay(order.id);
+  assert.equal((await c.post(`/bookings/${id}/pay/check`)).status, 200);
+  return order;
+}
+const balanced = async a => {
+  const { balance: b, matches } = await a.get('/ledger');
+  assert.ok(matches, 'ledger and payments differ');
+  assert.equal(b.bank + b.owed, b.held + b.wallet + b.income);
+};
+
+test('split: each category at its percent, delivery whole, the office pays coupons', async () => {
+  const { splitOf } = await import('../dist/finance/split.js');
+  const base = { total: 1000, deposit: 0, discount: 0, commission: 0, specialRate: null };
+  const of = (change, lines) => {
+    const { vendor, platform } = splitOf({ ...base, ...change }, lines);
+    return [vendor, platform];
+  };
+  assert.deepEqual(of({}, [{ amount: 1000, rate: 10 }]), [900, 100]);
+  assert.deepEqual(of({}, [{ amount: 400, rate: 10 }, { amount: 600, rate: 15 }]), [870, 130]);
+  assert.deepEqual(of({ total: 1049 }, [{ amount: 1000, rate: 10 }]), [949, 100]);
+  assert.deepEqual(of({ total: 950, discount: 50 }, [{ amount: 1000, rate: 10 }]), [900, 50]);
+  assert.deepEqual(of({ total: 800, discount: 200 }, [{ amount: 1000, rate: 10 }]), [900, -100]);
+  assert.deepEqual(of({ total: 3000, deposit: 2000 }, [{ amount: 1000, rate: 0 }]), [1000, 0]);
+  assert.deepEqual(of({ specialRate: 5 }, [{ amount: 400, rate: 10 }, { amount: 600, rate: 15 }]), [950, 50]);
+  // Before there were categories: one percent of everything.
+  assert.deepEqual(of({ total: 799, commission: 10 }, []), [719, 80]);
+});
+
+test('marketplace: two categories in one order, paid online, refunded in part and in full', async () => {
+  const a = await boss('m1@example.com');
+  const c = await customer('9300000010');
+  const v = await approved(a, '9300000011', { name: 'Mixed Shop', kinds: ['order'] });
+  const { photo } = await v.upload('photos');
+  const product = { photo, note: '1 piece', stock: 50, about: 'Good.' };
+  const plant = await offer(a, v, 'order', { ...product, name: 'Rose', group: 'Plants', price: 400, mrp: 400 });
+  const tool = await offer(a, v, 'order', { ...product, name: 'Spade', group: 'New Tools', price: 600, mrp: 600 });
+  const category = async name => (await a.get('/categories')).find(x => x.kind === 'order' && x.name === name);
+  // The new category was made on approval, with the percent of the settings.
+  const made = await category('New Tools');
+  assert.equal(made.commission, 10);
+  const change = (body) => a.put(`/categories/${made.id}`, { commission: 15, active: true, before: 10, ...body });
+  assert.equal((await change({ commission: 101 })).status, 400);
+  assert.equal((await change({ before: 12 })).status, 409);
+  assert.equal((await change()).status, 200);
+  assert.deepEqual((await category('New Tools')).changes.map(x => [x.from, x.to, x.by]), [[10, 15, 'm1@example.com']]);
+  assert.equal((await a.post('/categories', { kind: 'order', name: 'new tools', commission: 5 })).status, 409);
+  assert.equal((await v.state()).categories.find(x => x.name === 'New Tools').commission, 15);
+
+  const order = { items: { [plant]: 1, [tool]: 1 }, total: 1000 };
+  const made1 = await c.book('order', order);
+  assert.equal(made1.status, 201, made1.body.message);
+  const id = made1.body.id;
+  assert.equal(job(await v.state(), id), undefined);
+  assert.equal((await a.get(`/bookings/${num(id)}`)).status, 'Waiting for payment');
+  await payOnline(c, id);
+  const seen = job(await v.state(), id);
+  assert.deepEqual([seen.step, seen.share], [0, 870]);
+  assert.ok((await v.state()).notices[0].text.startsWith('New request'));
+  // A percent that is changed now does not touch this booking.
+  await a.put(`/categories/${made.id}`, { commission: 50, active: true, before: 15 });
+  await finish(v, id);
+  assert.deepEqual(await walletOf(v), [870, 0]);
+  await balanced(a);
+  const detail = await a.get(`/bookings/${num(id)}`);
+  assert.deepEqual(detail.lines.map(l => [l.category, l.rate, l.commission]), [['Plants', 10, 40], ['New Tools', 15, 90]]);
+  assert.deepEqual([detail.split, detail.refundable], [{ price: 1000, vendor: 870, platform: 130 }, 1000]);
+
+  // A tenth goes back: both give their part.
+  const refund = (amount, reason = 'Torn leaf') => a.post(`/bookings/${num(id)}/refund`, { amount, reason });
+  assert.equal((await refund(1001)).status, 400);
+  const part = await refund(100);
+  assert.equal(part.status, 201, part.body.message);
+  assert.deepEqual([part.body.refunds[0].status, part.body.split], ['done', { price: 900, vendor: 783, platform: 117 }]);
+  assert.deepEqual(await walletOf(v), [783, 0]);
+  assert.equal((await c.first()).refunded, 100);
+  await balanced(a);
+  // Twice at once: only what is left goes back.
+  const both = await Promise.all([refund(900), refund(900)]);
+  assert.deepEqual(both.map(r => r.status).sort(), [201, 400]);
+  assert.deepEqual(await walletOf(v), [0, 0]);
+  assert.deepEqual((await a.get(`/bookings/${num(id)}`)).split, { price: 0, vendor: 0, platform: 0 });
+  await balanced(a);
+});
+
+test('marketplace: cash leaves the commission owed, apart from the wallet, and blocks payouts', async () => {
+  const a = await boss('m2@example.com');
+  const c = await customer('9300000020');
+  const v = await approved(a, '9300000021', { name: 'Own Work', kinds: ['service'] });
+  const { photo } = await v.upload('photos');
+  const own = { name: 'Terrace design', group: 'Design', price: 2000, unit: 'per visit', about: 'A plan for the terrace', includes: ['Plan'], photo };
+  assert.match((await v.post('/items/service', { ...own, includes: [] })).body.message, /at least one/);
+  const id = await offer(a, v, 'service', own);
+  const shown = async () => (await call('GET', '/catalog')).body.services.find(x => x.id === id);
+  assert.deepEqual([(await shown()).name, (await shown()).group], ['Terrace design by Own Work', 'Design']);
+  const sample = (await call('GET', '/catalog')).body.services[0];
+  const { seller, ...rest } = await shown();
+  assert.deepEqual(Object.keys(rest).sort(), Object.keys(sample).sort());
+  assert.deepEqual(seller, { id: await v.id(), name: 'Own Work' });
+  assert.ok(!(await v.state()).choices.service.some(x => x.id === id));
+  await v.put(`/items/${id}/available`, { available: false });
+  assert.equal(await shown(), undefined);
+  await v.put(`/items/${id}/available`, { available: true });
+
+  const book = payment => c.book('service', { serviceId: id, vendorId: null, when: 'Tomorrow', note: '', total: 2000, payment });
+  const first = (await book('Cash')).body.id;
+  await finish(v, first);
+  assert.deepEqual(await walletOf(v), [0, 200]);
+  await balanced(a);
+
+  // Online, then cash after all.
+  const second = (await book('UPI')).body.id;
+  assert.equal((await c.post(`/bookings/${first}/cash`)).status, 409);
+  assert.equal((await c.post(`/bookings/${second}/cash`)).body.bookings[0].payment, 'Cash');
+  assert.equal(job(await v.state(), second).toCollect, 2000);
+  await finish(v, second);
+  const third = (await book('UPI')).body.id;
+  await payOnline(c, third);
+  await finish(v, third);
+  // Kept apart: 1800 to get, 400 to pay.
+  assert.deepEqual(await walletOf(v), [1800, 400]);
+  const { ledger } = await v.state();
+  assert.deepEqual(ledger.map(e => [e.type, e.walletAfter, e.owedAfter]), [['sale', 1800, 400], ['sale', 0, 400], ['sale', 0, 200]]);
+
+  const settings = await a.get('/settings');
+  await a.put('/settings', { ...settings, maxOwed: 399 });
+  assert.match((await v.post('/withdrawals', { amount: 500 })).body.message, /commission of ₹400/);
+  await a.put('/settings', settings);
+  const details = { holder: 'Ravi', account: '', ifsc: '', mobile: '9300000021', upi: 'ravi@okbank', qr: '' };
+  assert.match((await v.post('/withdrawals', { amount: 500, details: { ...details, upi: 'ravi' } })).body.message, /UPI/);
+  assert.match((await v.post('/withdrawals', { amount: 500, details: { ...details, upi: '' } })).body.message, /bank account or a UPI/);
+  const { paper } = await v.upload('papers');
+  const asked = await v.post('/withdrawals', { amount: 500, details: { ...details, qr: paper } });
+  assert.equal(asked.status, 201, asked.body.message);
+  const row = async () => (await a.get('/withdrawals?state=open')).rows.find(w => w.vendor.mobile === '9300000021');
+  const w = await row();
+  assert.deepEqual([w.upi, w.mobile, w.qr, w.changed, w.status], ['ravi@okbank', '9300000021', paper, false, 'pending']);
+  assert.equal((await a.post(`/withdrawals/${w.id}/approve`)).status, 200);
+  assert.equal((await a.post(`/withdrawals/${w.id}/approve`)).status, 409);
+  assert.deepEqual([(await row()).status, (await v.state()).money.requested], ['approved', 500]);
+  await a.post(`/withdrawals/${w.id}/decision`, { pay: true, method: 'UPI', reference: 'UTR9' });
+  assert.deepEqual(await walletOf(v), [1300, 400]);
+  await v.post('/withdrawals', { amount: 500, details: { ...details, upi: 'other@okbank' } });
+  assert.equal((await row()).changed, true);
+
+  // Commission out of the wallet, but not of what is already asked for.
+  const vendorId = await v.id();
+  assert.equal((await a.post(`/vendors/${vendorId}/offset`, { amount: 401 })).status, 400);
+  const twice = await Promise.all([300, 300].map(amount => a.post(`/vendors/${vendorId}/offset`, { amount })));
+  assert.deepEqual(twice.map(r => r.status).sort(), [201, 400]);
+  assert.deepEqual(await walletOf(v), [1000, 100]);
+
+  // Cash went to the vendor, so a refund by the office is got back from the wallet.
+  await a.post(`/bookings/${num(first)}/payment`, { kind: 'refund', amount: 2000, method: 'UPI', note: '' });
+  assert.deepEqual(await walletOf(v), [0, 900]);
+  await balanced(a);
+
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const report = await a.get(`/finance-report?from=${day}&to=${day}`);
+  const design = report.categories.find(x => x.name === 'Design');
+  assert.deepEqual([design.bookings, design.sales, design.commission], [3, 4000, 400]);
+  assert.equal(report.sales, report.share + report.commission - report.coupons);
+  assert.equal(report.now.owing.find(x => x.id === vendorId).owed, 900);
+  const statement = await a.get(`/ledger?vendorId=${vendorId}&all=1`);
+  assert.deepEqual([statement.total, statement.shown.wallet, statement.shown.owed], [6, 0, 900]);
+});
+
+test('marketplace: a coupon is paid by the office, and a special percent wins', async () => {
+  const a = await boss('m3@example.com');
+  const c = await customer('9300000030');
+  const v = await approved(a, '9300000031', { name: 'Coupon Shop', kinds: ['order'] });
+  const { photo } = await v.upload('photos');
+  const id = await offer(a, v, 'order', { photo, note: 'x', stock: 9, about: 'Good.', name: 'Pot', group: 'Pots', price: 1000, mrp: 1000 });
+  await a.post('/lists/coupons', {
+    name: 'SHARE200', text: 'x', kinds: ['order'], min: 0, percent: null, flat: 200, max: null, once: false, endsOn: null, position: 1, active: true,
+  });
+  const vendorId = await v.id();
+  assert.equal((await a.put(`/vendors/${vendorId}/commission`, { specialRate: 5 })).body.specialRate, 5);
+  const b = (await c.book('order', { items: { [id]: 1 }, total: 800, coupon: 'SHARE200', payment: 'Cash' })).body.id;
+  await a.put(`/vendors/${vendorId}/commission`, { specialRate: null });
+  await finish(v, b);
+  // 950 for the vendor, who took 800: the office adds 150.
+  assert.deepEqual(await walletOf(v), [150, 0]);
+  assert.deepEqual((await a.get(`/bookings/${num(b)}`)).split, { price: 800, vendor: 950, platform: -150 });
+  await balanced(a);
+});
+
+test('refunds: refused, without an answer, and told by the webhook', async () => {
+  const a = await boss('m4@example.com');
+  const c = await customer('9300000040');
+  const { id } = (await c.book('order', { items: { snake: 1 }, total: 498 })).body;
+  await payOnline(c, id);
+  await c.post(`/bookings/${id}/cancel`);
+  const path = `/bookings/${num(id)}`;
+  const refund = amount => a.post(`${path}/refund`, { amount, reason: 'Cancelled' });
+  gateway.refundAs = 'refused';
+  assert.match((await refund(498)).body.message, /Not enough balance/);
+  assert.deepEqual([(await a.get(path)).refundable, (await a.get(path)).refunds[0].status], [498, 'failed']);
+  gateway.refundAs = 'lost';
+  const lost = await refund(300);
+  assert.deepEqual([lost.status, lost.body.refunds[1].status, lost.body.refundable], [201, 'started', 198]);
+  // Kept aside: it cannot be written down by hand as well.
+  assert.equal((await a.post(`${path}/payment`, { kind: 'refund', amount: 498, method: 'UPI', note: '' })).status, 400);
+  gateway.refundAs = 'processed';
+
+  const hook = (body, { event = `evt_${Math.random()}`, secret = 'hook-only-for-tests' } = {}) => {
+    const text = JSON.stringify(body);
+    return fetch(`${base}/payments/razorpay`, {
+      method: 'POST', body: text,
+      headers: {
+        'content-type': 'application/json', 'x-razorpay-event-id': event,
+        'x-razorpay-signature': createHmac('sha256', secret).update(text).digest('hex'),
+      },
+    }).then(r => r.status);
+  };
+  const payment = (await db.payment.findFirst({ where: { bookingNumber: num(id) } })).gatewayId;
+  const told = { event: 'refund.processed', payload: { refund: { entity: { id: 'x', payment_id: payment } } } };
+  assert.equal(await hook(told, { secret: 'wrong' }), 403);
+  assert.equal((await a.get(path)).refunded, 0);
+  assert.equal(await hook(told), 204);
+  assert.equal((await a.get(path)).refunded, 300);
+  assert.equal(await hook(told), 204);
+  assert.equal((await a.get(path)).refunded, 300);
+
+  // A payment that only the webhook tells. What it says is asked from Razorpay, never believed.
+  const next = (await c.book('order', { items: { snake: 1 }, total: 498 })).body.id;
+  const { order } = (await c.post(`/bookings/${next}/pay`)).body;
+  const captured = { event: 'payment.captured', payload: { payment: { entity: { order_id: order.id, amount: 1, status: 'captured' } } } };
+  assert.equal(await hook(captured), 204);
+  assert.equal((await a.get(`/bookings/${num(next)}`)).received, 0);
+  gateway.pay(order.id);
+  assert.equal(await hook(captured, { event: 'evt_same' }), 204);
+  assert.equal(await hook(captured, { event: 'evt_same' }), 204);
+  const paid = await a.get(`/bookings/${num(next)}`);
+  assert.deepEqual([paid.received, paid.status], [498, 'Order placed']);
+  await balanced(a);
+});
+
+test('a booking that is never paid ends after a day, and gives back what it held', async () => {
+  const a = await boss('m7@example.com');
+  const c = await customer('9300000070');
+  const stock = async () => (await db.product.findUnique({ where: { id: 'snake' } })).stock;
+  const before = await stock();
+  const book = async () => (await c.book('order', { items: { snake: 1 }, total: 498 })).body.id;
+  const late = await book();
+  const fresh = await book();
+  await db.booking.update({ where: { number: num(late) }, data: { createdAt: new Date(Date.now() - 25 * 3600_000) } });
+  const { PaymentsService } = await import('../dist/payments/payments.service.js');
+  await app.get(PaymentsService).expire();
+  const ended = await a.get(`/bookings/${num(late)}`);
+  assert.deepEqual([ended.cancelled, (await a.get(`/bookings/${num(fresh)}`)).status], [true, 'Waiting for payment']);
+  if (before !== null) {
+    assert.equal(await stock(), before - 1);
+  }
+  // Not paid online after all: cash, and the office sees it as a new order.
+  assert.equal((await c.post(`/bookings/${fresh}/cash`)).status, 200);
+  assert.equal((await c.post(`/bookings/${fresh}/cash`)).status, 409);
+  assert.equal((await a.get(`/bookings/${num(fresh)}`)).status, 'Order placed');
+});
+
+test('roles: each admin only does own work, and every change is written down', async () => {
+  const a = await boss('m5@example.com');
+  const password = 'a-long-password';
+  const login = async email => {
+    const response = await fetch(`${base}/admin/login`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }),
+    });
+    return { status: response.status, cookie: response.headers.get('set-cookie')?.split(';')[0], body: await response.json() };
+  };
+  assert.equal((await a.post('/team', { email: 'x@example.com', password: 'short', role: 'support' })).status, 400);
+  const who = {};
+  for (const role of ['finance', 'catalog', 'support']) {
+    assert.equal((await a.post('/team', { email: `${role}@example.com`, password, role })).status, 201);
+    who[role] = (await login(`${role}@example.com`)).cookie;
+  }
+  assert.equal((await a.post('/team', { email: 'FINANCE@example.com', password, role: 'support' })).status, 409);
+  const day = '2027-01-01';
+  const may = {
+    '/dashboard': ['finance', 'catalog', 'support'], '/bookings?kinds=order': ['finance', 'support'], '/customers': ['support'],
+    '/lists/products': ['catalog'], '/lists/vendors': ['finance', 'catalog', 'support'], '/lists/vendorplans': ['finance'],
+    '/vendors': ['finance', 'catalog', 'support'], '/vendor-items': ['catalog'], '/withdrawals': ['finance'], '/payments': ['finance'],
+    '/ledger': ['finance'], [`/finance-report?from=${day}&to=${day}`]: ['finance'], '/categories': ['finance', 'catalog'],
+    '/requests': ['support'], '/broadcasts': ['support'], '/settings': [], '/team': [], '/audit': [],
+  };
+  for (const [path, roles] of Object.entries(may)) {
+    for (const role of Object.keys(who)) {
+      assert.equal((await admin('GET', path, null, who[role])).status, roles.includes(role) ? 200 : 403, `${role} ${path}`);
+    }
+  }
+  const { id: category, commission } = (await a.get('/categories'))[0];
+  const change = { commission, active: true, before: commission };
+  assert.equal((await admin('PUT', `/categories/${category}`, change, who.catalog)).status, 403);
+  assert.equal((await admin('POST', '/lists/vendors', {}, who.support)).status, 403);
+  assert.equal((await admin('GET', '/dashboard', null, who.catalog)).body.received, null);
+  const some = (await a.get('/vendors')).rows[0].id;
+  assert.ok(!('account' in (await admin('GET', `/vendors/${some}`, null, who.support)).body));
+  assert.ok('account' in (await admin('GET', `/vendors/${some}`, null, who.finance)).body);
+
+  const { admins } = await a.get('/team');
+  const me = admins.find(x => x.email === 'm5@example.com');
+  assert.equal((await a.put(`/team/${me.id}`, { role: 'support', active: true })).status, 400);
+  const finance = admins.find(x => x.email === 'finance@example.com');
+  assert.equal((await a.put(`/team/${finance.id}`, { role: 'finance', active: false })).status, 200);
+  assert.equal((await admin('GET', '/payments', null, who.finance)).status, 401);
+  assert.equal((await login('finance@example.com')).status, 401);
+
+  const { rows } = await a.get('/audit?q=m5@example.com');
+  assert.ok(rows.some(x => x.action === 'PUT team/:id' && x.target === finance.id));
+  assert.ok(!JSON.stringify(rows).includes(password));
+});
+
+test('the ledger cannot be changed, and old money gets its entries once', async () => {
+  const a = await boss('m6@example.com');
+  const entry = await db.ledgerEntry.findFirst();
+  await assert.rejects(db.ledgerEntry.update({ where: { id: entry.id }, data: { text: 'x' } }), /never changed/);
+  await assert.rejects(db.ledgerEntry.delete({ where: { id: entry.id } }), /never changed/);
+  await assert.rejects(
+    db.ledgerEntry.create({ data: { key: 'wrong', type: 'sale', text: 'x', bank: 5, by: 'x' } }), /balanced/,
+  );
+
+  // A vendor of before: paid online, cash, a payout, and a payment that is still missing.
+  const c = await customer('9300000060');
+  const user = await db.user.findUnique({ where: { mobile: '9300000060' } });
+  const v = await partner('9300000061');
+  const vendorId = await v.id();
+  await db.vendor.update({ where: { id: vendorId }, data: { name: 'Old', active: true, kinds: ['service'] } });
+  const at = day => new Date(`2026-12-${day}T10:00:00Z`);
+  const old = async (day, total, payments, step = 4) => {
+    const { number } = await db.booking.create({
+      data: {
+        userId: user.id, key: `old-${day}`, kind: 'service', title: 'Old work', when: 'x', address: 'x, Indore - 452001', details: [],
+        bill: [{ label: 'x', amount: total }], total, step, vendorId, vendorName: 'Old', commission: 20, createdAt: at('01'), doneAt: at(day),
+      },
+    });
+    for (const p of payments) {
+      await db.payment.create({ data: { method: 'UPI', note: '', by: 'x', bookingNumber: number, ...p } });
+    }
+    return number;
+  };
+  await old('10', 1000, [{ kind: 'received', amount: 1000, at: at('09') }, { kind: 'refund', amount: 100, at: at('12') }]);
+  await old('11', 500, [{ kind: 'received', amount: 500, vendorId, method: 'Cash', at: at('11') }]);
+  const unpaid = await old('13', 700, []);
+  await db.payment.create({ data: { kind: 'payout', amount: 600, method: 'UPI', note: '', by: 'x', vendorId, at: at('14') } });
+  const { AdminFinanceService } = await import('../dist/admin/admin-finance.service.js');
+  const finance = app.get(AdminFinanceService);
+  await finance.onApplicationBootstrap();
+  // 800 less 80 of the refund, less 600 paid out; 100 of the cash job is owed.
+  assert.deepEqual(await walletOf(v), [120, 100]);
+  const count = await db.ledgerEntry.count();
+  await finance.onApplicationBootstrap();
+  assert.equal(await db.ledgerEntry.count(), count);
+  await balanced(a);
+  await a.post(`/bookings/${unpaid}/payment`, { kind: 'received', amount: 700, method: 'UPI', note: '' });
+  assert.deepEqual(await walletOf(v), [680, 100]);
 });

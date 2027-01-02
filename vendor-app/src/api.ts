@@ -29,6 +29,13 @@ export type Profile = {
   ifsc: string;
   gst: string;
 };
+/** Where the office sends the money: a bank account, a UPI ID or both. `qr` is a file on the server. */
+export type PayTo = { holder: string; account: string; ifsc: string; mobile: string; upi: string; qr: string };
+/** What the office knows of each entry in the wallet; rupees, below zero when they went out. */
+export type Entry = {
+  id: number; type: 'sale' | 'refund' | 'payout' | 'payin' | 'offset'; text: string;
+  wallet: number; owed: number; walletAfter: number; owedAfter: number; at: number; bookingId: string | null;
+};
 /** Something of the admin that a vendor can offer at an own rate. */
 export type Choice = { id: string; name: string; group: string; price: number; unit: string; about: string };
 export type ItemData = Record<string, string | number | string[]>;
@@ -57,19 +64,27 @@ export type VendorState = {
   /** Approved, but changes wait for the office. */
   checking: boolean;
   online: boolean;
-  commission: number;
+  payTo: PayTo;
+  /** Agreed with this vendor, in place of the percents of the categories. */
+  specialRate: number | null;
+  /** Percent that the office keeps, by category. */
+  categories: { kind: string; name: string; commission: number }[];
   minWithdrawal: number;
+  /** Commission that may be owed before payouts stop. */
+  maxOwed: number;
   choices: { service: Choice[]; drone: Choice[] };
   items: Item[];
   jobs: Job[];
-  money: { balance: number; available: number; waiting: number; requested: number; earned: number; paid: number };
+  /** `wallet`: the office owes it to the vendor. `owed`: commission of cash jobs, the other way round. */
+  money: {
+    wallet: number; owed: number; blocked: boolean; available: number; waiting: number; requested: number; earned: number; paid: number;
+  };
+  /** Newest first. */
+  ledger: Entry[];
   finished: { id: string; kind: Job['kind']; title: string; at: number; gross: number; commission: number }[];
-  payments: {
-    id: number; kind: 'received' | 'payout' | 'payin'; amount: number; method: string; note: string; at: number;
-    bookingId: string | null;
-  }[];
   withdrawals: {
-    id: number; amount: number; status: 'pending' | 'paid' | 'rejected'; reason: string | null; account: string; at: number;
+    id: number; amount: number; status: 'pending' | 'approved' | 'paid' | 'rejected'; reason: string | null; account: string; upi: string;
+    at: number;
   }[];
   /** `title`: only broadcasts of the office have one. */
   notices: { id: number | string; title?: string | null; text: string; at: number; bookingId: string | null }[];
@@ -169,5 +184,5 @@ export const api = {
   visit: (id: string, text: string) => post(`/jobs/${id}/visit`, { text }),
   quote: (id: string, bill: PriceLine[], note: string) => post(`/jobs/${id}/quote`, { bill, note }),
   setPhotos: (id: string, photos: string[]) => put(`/jobs/${id}/photos`, { photos }),
-  withdraw: (amount: number) => post('/withdrawals', { amount }),
+  withdraw: (amount: number, details: PayTo) => post('/withdrawals', { amount, details }),
 };

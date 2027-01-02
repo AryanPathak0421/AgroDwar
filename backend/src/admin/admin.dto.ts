@@ -7,7 +7,7 @@ import { CHARGES, KINDS, METHODS, VENDOR_KINDS } from '../bookings/rules.js';
 import { Lines, OneOf, OrNull, Rupees, SomeOf, Text, Trim, Whole } from '../validation.js';
 
 const PHOTO = /^([\w-]+\.jpg|\/photos\/[\w-]+\.(jpg|png|webp)|https:\/\/\S{1,500})$/;
-const DAY = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+export const DAY = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 export class LoginDto {
   @Trim()
@@ -174,12 +174,16 @@ export class SettingsDto {
   crops: string[];
 
   @IsOptional()
-  @Whole('Commission of new vendors', 0, 100)
+  @Whole('Commission of new categories', 0, 100)
   vendorCommission?: number;
 
   @IsOptional()
   @Rupees('Smallest payout request')
   minWithdrawal?: number;
+
+  @IsOptional()
+  @Rupees('Commission a vendor may owe', 0)
+  maxOwed?: number;
 }
 
 /* ---------- Lists that are edited ---------- */
@@ -385,9 +389,6 @@ export class VendorDto extends ItemDto {
 
   @SomeOf('Takes', VENDOR_KINDS)
   kinds: string[];
-
-  @Whole('Commission', 0, 100)
-  commission: number;
 
   @IsBoolean({ message: 'Choose if the papers are checked' })
   checked: boolean;

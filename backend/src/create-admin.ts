@@ -47,7 +47,7 @@ await prisma.admin.upsert({
   where: { email },
   create: { email, passwordHash },
   // A new password also ends the old logins.
-  update: { passwordHash, wrongTries: 0, lockedUntil: null, sessions: { deleteMany: {} } },
+  update: { passwordHash, active: true, wrongTries: 0, lockedUntil: null, sessions: { deleteMany: {} } },
 });
 await prisma.$disconnect();
 console.log(`Saved. ${email} can log in to the admin panel.`);

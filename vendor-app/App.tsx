@@ -14,7 +14,7 @@ import { ListingFormScreen, ListingsScreen } from './src/screens/ListingScreens'
 import LoginScreen from './src/screens/LoginScreen';
 import OtpScreen from './src/screens/OtpScreen';
 import { AccountScreen, EditProfileScreen, RegisterScreen, ReviewScreen } from './src/screens/ProfileScreens';
-import { NoticesScreen, ReportScreen, WalletScreen } from './src/screens/WalletScreens';
+import { NoticesScreen, ReportScreen, WalletScreen, WithdrawScreen } from './src/screens/WalletScreens';
 import { AppStateProvider, useApp, useVendor } from './src/state/AppState';
 import { load, Saved } from './src/state/storage';
 import { colors, fonts } from './src/theme';
@@ -86,6 +86,7 @@ function Pages() {
           <Stack.Screen name="Quote" component={QuoteScreen} />
           <Stack.Screen name="ListingForm" component={ListingFormScreen} />
           <Stack.Screen name="Report" component={ReportScreen} />
+          <Stack.Screen name="Withdraw" component={WithdrawScreen} />
           <Stack.Screen name="Notices" component={NoticesScreen} />
           <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         </>

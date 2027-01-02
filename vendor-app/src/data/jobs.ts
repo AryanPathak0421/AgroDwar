@@ -32,6 +32,10 @@ export type Job = {
   quote: { status: 'sent' | 'change' | 'approved'; note: string; message?: string } | null;
   /** Once it is finished. */
   earned: { commission: number; net: number } | null;
+  /** What the vendor will get, before it is finished. */
+  share: number | null;
+  /** The office pays for the coupon in the bill. */
+  couponByOffice: number;
 };
 
 export const STEPS: Record<JobKind, string[]> = {

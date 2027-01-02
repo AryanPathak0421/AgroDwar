@@ -9,11 +9,13 @@ import { Prisma, type Vendor, type VendorItem } from '../generated/prisma/client
 import { FILE, PRIVATE, storePhoto, UPLOADS } from '../photos.js';
 import { PrismaService } from '../prisma.service.js';
 import { check } from '../validation.js';
-import { done, lockVendor, share, vendorMoney } from './money.js';
+import { done, lockVendor, shared, vendorMoney } from './money.js';
 import { needApproved } from './jobs.js';
 import { papersFor, vendorStatus } from './rules.js';
 import { VendorJobsService } from './vendor-jobs.service.js';
-import { MachineItemDto, ProductItemDto, type ProfileDto, RateDto } from './vendor.dto.js';
+import {
+  MachineItemDto, type PayDetailsDto, ProductItemDto, type ProfileDto, RateDto, ServiceItemDto, type WithdrawDto,
+} from './vendor.dto.js';
 
 type Db = Prisma.TransactionClient;
 const MAX_SHOWN = 200;
@@ -24,11 +26,13 @@ const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 /** Items with what customers see now: admins can edit products and machines too. */
 export async function withRows<T extends VendorItem>(db: Db, items: T[]) {
   const ids = items.map(x => x.id);
-  const [products, machines] = await Promise.all([
+  const [services, products, machines] = await Promise.all([
+    db.service.findMany({ where: { id: { in: ids } } }),
     db.product.findMany({ where: { id: { in: ids } } }),
     db.machine.findMany({ where: { id: { in: ids } } }),
   ]);
   return items.map(x => {
+    const service = services.find(s => s.id === x.id);
     const product = products.find(p => p.id === x.id);
     const machine = machines.find(m => m.id === x.id);
     return {
@@ -36,7 +40,7 @@ export async function withRows<T extends VendorItem>(db: Db, items: T[]) {
       available: product ? !product.soldOut : machine ? machine.available : x.available,
       stock: product?.stock ?? null,
       /** The admin took it out of the app. */
-      hidden: product ? !product.active : machine ? !machine.active : false,
+      hidden: product ? !product.active : machine ? !machine.active : service ? !service.active : false,
     };
   });
 }
@@ -52,18 +56,20 @@ export class VendorService {
   async state(vendorId: string) {
     const db = this.prisma;
     const v = await db.vendor.findUniqueOrThrow({ where: { id: vendorId } });
-    const [settings, items, services, sprays, jobs, [money], finished, payments, withdrawals, notices, unseen, news, unseenNews] =
+    const [
+      settings, items, services, sprays, jobs, [money], finished, payments, withdrawals, notices, unseen, news, unseenNews, categories, ledger,
+    ] =
       await Promise.all([
         db.settings.findUniqueOrThrow({ where: { id: 1 } }),
         db.vendorItem.findMany({ where: { vendorId }, orderBy: { requestedAt: 'desc' } }).then(x => withRows(db, x)),
-        db.service.findMany({ where: { active: true }, orderBy: [{ position: 'asc' }, { id: 'asc' }] }),
+        db.service.findMany({ where: { active: true, vendorId: null }, orderBy: [{ position: 'asc' }, { id: 'asc' }] }),
         db.spray.findMany({ where: { active: true }, orderBy: [{ position: 'asc' }, { id: 'asc' }] }),
         this.jobs.list(v),
         vendorMoney(db, vendorId),
         db.booking.findMany({
           where: { vendorId, AND: [done] },
           orderBy: { number: 'desc' },
-          select: { number: true, kind: true, title: true, total: true, deposit: true, commission: true, doneAt: true, createdAt: true },
+          include: { lines: true },
         }),
         db.payment.findMany({ where: { vendorId }, orderBy: { id: 'desc' }, take: MAX_SHOWN }),
         db.withdrawal.findMany({ where: { vendorId }, orderBy: { id: 'desc' }, take: MAX_SHOWN }),
@@ -72,7 +78,23 @@ export class VendorService {
         // Broadcasts are for approved vendors.
         v.active ? db.notice.findMany({ where: forVendors, orderBy: { createdAt: 'desc' }, take: 50 }) : [],
         v.active ? db.notice.count({ where: { ...forVendors, createdAt: { gt: v.newsSeenAt } } }) : 0,
+        db.category.findMany({ where: { active: true }, orderBy: [{ position: 'asc' }, { id: 'asc' }] }),
+        db.ledgerEntry.findMany({
+          where: { vendorId, type: { not: 'subscription' }, OR: [{ wallet: { not: 0 } }, { owed: { not: 0 } }] },
+          orderBy: { id: 'desc' }, take: MAX_SHOWN,
+        }),
       ]);
+    // What was left after each entry, from the newest back.
+    let { wallet, owed } = money;
+    const entries = ledger.map(e => {
+      const row = {
+        id: e.id, type: e.type, text: e.text, wallet: e.wallet, owed: e.owed, at: e.at.getTime(),
+        bookingId: e.bookingNumber && codeOf(e.bookingNumber), walletAfter: wallet, owedAfter: owed,
+      };
+      wallet -= e.wallet;
+      owed -= e.owed;
+      return row;
+    });
     return {
       mobile: v.mobile,
       status: vendorStatus(v),
@@ -82,11 +104,16 @@ export class VendorService {
         radius: v.radius, days: v.days, opens: v.opens, closes: v.closes, papers: v.papers,
         holder: v.holder, account: v.account, ifsc: v.ifsc, gst: v.gst,
       },
+      payTo: { holder: v.holder, account: v.account, ifsc: v.ifsc, mobile: v.payMobile || v.mobile, upi: v.upi, qr: v.qr },
       askedKinds: v.askedKinds,
       checking: v.active && (!v.checked || v.askedKinds.length > 0),
       online: v.online,
-      commission: v.commission,
+      commission: v.specialRate ?? settings.vendorCommission,
+      /** Agreed with this vendor, in place of the percents of the categories. */
+      specialRate: v.specialRate,
+      categories: categories.map(c => ({ kind: c.kind, name: c.name, commission: v.specialRate ?? c.commission })),
       minWithdrawal: settings.minWithdrawal,
+      maxOwed: settings.maxOwed,
       choices: {
         service: services.map(({ id, name, group, price, unit, about, photo }) => ({ id, name, group, price, unit, about, photo })),
         drone: sprays.map(({ id, name, rate, about }) => ({
@@ -99,20 +126,22 @@ export class VendorService {
       })),
       jobs,
       money: {
-        balance: money.due, available: money.available, waiting: money.waiting, requested: money.requested,
+        // Below zero in apps of before, which knew one number only.
+        balance: money.wallet - money.owed, wallet: money.wallet, owed: money.owed, blocked: money.blocked, available: money.available, waiting: money.waiting, requested: money.requested,
         earned: money.earned, paid: money.paid,
       },
       /** For the sales report. */
       finished: finished.map(b => ({
         id: codeOf(b.number), kind: b.kind, title: b.title, at: (b.doneAt ?? b.createdAt).getTime(),
-        gross: b.total - b.deposit, commission: b.total - b.deposit - share(b),
+        gross: shared(b).vendor + shared(b).commission, commission: shared(b).commission,
       })),
+      ledger: entries,
       payments: payments.map(p => ({
         id: p.id, kind: p.kind, amount: p.amount, method: p.method, note: p.by === 'Vendor' ? '' : p.note,
         at: p.at.getTime(), bookingId: p.bookingNumber && codeOf(p.bookingNumber),
       })),
       withdrawals: withdrawals.map(w => ({
-        id: w.id, amount: w.amount, status: w.status, reason: w.reason, account: w.account.slice(-4), at: w.createdAt.getTime(),
+        id: w.id, amount: w.amount, status: w.status, reason: w.reason, account: w.account.slice(-4), upi: w.upi, at: w.createdAt.getTime(),
       })),
       notices: [
         ...notices.map(n => ({
@@ -172,10 +201,24 @@ export class VendorService {
     return { photo: `/photos/${await storePhoto(photo, UPLOADS)}` };
   }
   ownPaper(v: Vendor, name: string) {
-    if (!Object.values(v.papers as Record<string, string>).includes(name)) {
+    if (name !== v.qr && !Object.values(v.papers as Record<string, string>).includes(name)) {
       throw new NotFoundException('This photo was not found');
     }
     return name;
+  }
+
+  /** Where the money goes. */
+  async savePayDetails(v: Vendor, { mobile, qr, ...rest }: PayDetailsDto) {
+    if (!rest.account && !rest.upi) {
+      throw new BadRequestException('Enter a bank account or a UPI ID');
+    }
+    if (rest.account && !rest.ifsc) {
+      throw new BadRequestException('IFSC has 11 letters and numbers, such as ABCD0123456');
+    }
+    if (qr && qr !== v.qr && !(FILE.test(qr) && (await stat(`${PRIVATE}/${qr}`).catch(() => null)))) {
+      throw new BadRequestException('Add the photo of the QR code again');
+    }
+    return this.prisma.vendor.update({ where: { id: v.id }, data: { ...rest, payMobile: mobile, qr } });
   }
 
   async setOnline(v: Vendor, online: boolean) {
@@ -251,7 +294,10 @@ export class VendorService {
       await this.notOnRent(id, [ACCEPTED, RETURNED - 1]);
       await this.prisma.machine.updateMany({ where: { id }, data: { available } });
     } else {
-      await this.prisma.vendorItem.update({ where: { id }, data: { available } });
+      await this.prisma.$transaction([
+        this.prisma.vendorItem.update({ where: { id }, data: { available } }),
+        this.prisma.service.updateMany({ where: { id, vendorId: v.id }, data: { available } }),
+      ]);
     }
   }
 
@@ -264,6 +310,7 @@ export class VendorService {
       this.prisma.vendorItem.delete({ where: { id } }),
       this.prisma.product.deleteMany({ where: { id, vendorId: v.id } }),
       this.prisma.machine.deleteMany({ where: { id, vendorId: v.id } }),
+      this.prisma.service.deleteMany({ where: { id, vendorId: v.id } }),
     ]);
   }
 
@@ -284,11 +331,15 @@ export class VendorService {
   }
 
   private async read(kind: string, body: unknown): Promise<{ baseId?: string; name: string; data: Prisma.InputJsonObject }> {
+    if (kind === 'service' && !(body as { baseId?: unknown } | null)?.baseId) {
+      const row = await check(ServiceItemDto, body);
+      return { name: row.name, data: { ...row } as unknown as Prisma.InputJsonObject };
+    }
     if (kind === 'service' || kind === 'drone') {
       const { baseId, price } = await check(RateDto, body);
       const where = { id: baseId, active: true };
       const base = kind === 'service'
-        ? await this.prisma.service.findFirst({ where })
+        ? await this.prisma.service.findFirst({ where: { ...where, vendorId: null } })
         : await this.prisma.spray.findFirst({ where });
       if (!base) {
         throw new ConflictException('The office does not offer this any more. Choose another one');
@@ -309,22 +360,33 @@ export class VendorService {
 
   /* ---------- Money ---------- */
 
-  withdraw(v: Vendor, amount: number) {
+  async withdraw(before: Vendor, { amount, details }: WithdrawDto) {
+    const v = details ? await this.savePayDetails(before, details) : before;
     return this.prisma.$transaction(async tx => {
       await lockVendor(tx, v.id);
       const { minWithdrawal } = await tx.settings.findUniqueOrThrow({ where: { id: 1 } });
       if (amount < minWithdrawal) {
         throw new BadRequestException(`Ask for ${rupees(minWithdrawal)} or more`);
       }
-      if (!v.account) {
-        throw new BadRequestException('Add your bank account in your profile first');
+      if (!v.account && !v.upi) {
+        throw new BadRequestException('Add your bank account or UPI ID first');
       }
-      const [{ available }] = await vendorMoney(tx, v.id);
+      const [{ available, blocked, owed }] = await vendorMoney(tx, v.id);
+      if (blocked) {
+        throw new BadRequestException(`Pay your commission of ${rupees(owed)} to the office first`);
+      }
       if (amount > available) {
         throw new BadRequestException(`You can ask for up to ${rupees(available)}`);
       }
-      const { holder, account, ifsc } = v;
-      await tx.withdrawal.create({ data: { vendorId: v.id, amount, holder, account, ifsc } });
+      const { holder, account, ifsc, upi, qr } = v;
+      const last = await tx.withdrawal.findFirst({ where: { vendorId: v.id, status: 'paid' }, orderBy: { id: 'desc' } });
+      await tx.withdrawal.create({
+        data: {
+          vendorId: v.id, amount, holder, account, ifsc, upi, qr, mobile: v.payMobile || v.mobile,
+          // The office looks twice when the money goes somewhere else than last time.
+          changed: !!last && (last.account !== account || last.ifsc !== ifsc || last.upi !== upi || last.qr !== qr),
+        },
+      });
     });
   }
 }

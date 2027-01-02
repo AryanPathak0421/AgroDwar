@@ -32,6 +32,12 @@ export class BookingsController {
     return this.bookings.cancel(userId, id);
   }
 
+  @Post('bookings/:id/cash')
+  @HttpCode(200)
+  payCash(@UserId() userId: string, @Param('id') id: string) {
+    return this.bookings.payCash(userId, id);
+  }
+
   @Post('bookings/:id/quote')
   @HttpCode(200)
   quote(@UserId() userId: string, @Param('id') id: string, @Body() body: QuoteAnswerDto) {

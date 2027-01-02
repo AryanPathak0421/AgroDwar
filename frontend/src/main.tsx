@@ -1,21 +1,27 @@
 import { FormEvent, StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, ApiError, BookingKind, Kind } from './api';
+import { api, ApiError, BookingKind, Kind, Me } from './api';
+import Activity from './Activity';
 import Broadcasts from './Broadcasts';
 import Bookings from './Bookings';
 import CatalogPage from './CatalogPage';
+import Categories from './Categories';
+import { Areas } from './common';
 import Customers from './Customers';
 import Dashboard from './Dashboard';
+import FinanceReport from './FinanceReport';
+import Ledger from './Ledger';
 import Logo, { FullLogo } from './Logo';
 import Payments from './Payments';
 import Payouts from './Payouts';
 import Reports from './Reports';
 import Reviews from './Reviews';
-import { sections } from './sections';
+import { mayOpen, sections } from './sections';
 import SettingsPage from './SettingsPage';
 import Sidebar, { Icon } from './Sidebar';
 import Subscriptions from './Subscriptions';
 import Support from './Support';
+import Team from './Team';
 import VendorItems from './VendorItems';
 import Vendors from './Vendors';
 import './style.css';
@@ -27,7 +33,7 @@ const bookingKinds: Record<string, BookingKind[]> = {
   drones: ['drone'],
 };
 
-function Login({ onLogin }: { onLogin: (email: string) => void }) {
+function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,7 +43,7 @@ function Login({ onLogin }: { onLogin: (email: string) => void }) {
     setBusy(true);
     setError('');
     try {
-      onLogin((await api.logIn(email, password)).email);
+      onLogin(await api.logIn(email, password));
     } catch (problem) {
       if (!(problem instanceof ApiError)) {
         throw problem;
@@ -79,19 +85,19 @@ function fromAddress() {
 
 function App() {
   /** undefined: not known yet; null: nobody is logged in. */
-  const [email, setEmail] = useState<string | null | undefined>();
+  const [me, setMe] = useState<Me | null | undefined>();
   const [problem, setProblem] = useState('');
-  const [{ section, status, search }, setPlace] = useState(fromAddress);
+  const [{ section: wanted, status, search }, setPlace] = useState(fromAddress);
   const [menu, setMenu] = useState(false);
   const [leaving, setLeaving] = useState('');
   useEffect(() => {
     api.me().then(
-      me => setEmail(me.email),
+      setMe,
       error => {
         if (error instanceof ApiError && error.status !== 401) {
           setProblem(error.message);
         } else {
-          setEmail(null);
+          setMe(null);
         }
       },
     );
@@ -102,17 +108,19 @@ function App() {
     addEventListener('hashchange', move);
     return () => removeEventListener('hashchange', move);
   }, []);
+  // A section that this admin may not open is the dashboard.
+  const section = me && !mayOpen(wanted, me.areas) ? sections[0] : wanted;
   useEffect(() => {
-    document.title = email ? `${section.title} · Agro Total Admin` : 'Agro Total Admin';
-  }, [email, section]);
-  const onLoggedOut = useCallback(() => setEmail(null), []);
+    document.title = me ? `${section.title} · Agro Total Admin` : 'Agro Total Admin';
+  }, [me, section]);
+  const onLoggedOut = useCallback(() => setMe(null), []);
   const closeMenu = useCallback(() => setMenu(false), []);
   const logOut = async () => {
     try {
       await api.logOut();
       setLeaving('');
       setMenu(false);
-      setEmail(null);
+      setMe(null);
     } catch {
       setLeaving('Could not log out. Try again.');
     }
@@ -121,20 +129,20 @@ function App() {
   if (problem) {
     return <p className="empty">{problem} <button className="outline" onClick={() => location.reload()}>Try again</button></p>;
   }
-  if (email === undefined) {
+  if (me === undefined) {
     return null;
   }
-  if (email === null) {
-    return <Login onLogin={setEmail} />;
+  if (me === null) {
+    return <Login onLogin={setMe} />;
   }
   const page = () => {
     switch (section.id) {
       case 'dashboard':
-        return <Dashboard onLoggedOut={onLoggedOut} />;
+        return <Dashboard me={me} onLoggedOut={onLoggedOut} />;
       case 'customers':
         return <Customers onLoggedOut={onLoggedOut} />;
       case 'vendors':
-        return <Vendors key={status} status={status} onLoggedOut={onLoggedOut} />;
+        return <Vendors key={status} status={status} me={me} onLoggedOut={onLoggedOut} />;
       case 'approvals':
         return <VendorItems key={status} status={status} onLoggedOut={onLoggedOut} />;
       case 'payouts':
@@ -143,6 +151,16 @@ function App() {
         return <Payments onLoggedOut={onLoggedOut} />;
       case 'subscriptions':
         return <Subscriptions key={status} status={status} onLoggedOut={onLoggedOut} />;
+      case 'categories':
+        return <Categories me={me} onLoggedOut={onLoggedOut} />;
+      case 'ledger':
+        return <Ledger key={status} vendorId={status} onLoggedOut={onLoggedOut} />;
+      case 'finance':
+        return <FinanceReport onLoggedOut={onLoggedOut} />;
+      case 'team':
+        return <Team me={me} onLoggedOut={onLoggedOut} />;
+      case 'activity':
+        return <Activity onLoggedOut={onLoggedOut} />;
       case 'reports':
         return <Reports onLoggedOut={onLoggedOut} />;
       case 'reviews':
@@ -170,8 +188,8 @@ function App() {
         </button>
         <div className="brand"><Logo /> Agro Total</div>
       </header>
-      <Sidebar current={section} email={email} problem={leaving} open={menu} onClose={closeMenu} onLogOut={logOut} />
-      {page()}
+      <Sidebar current={section} me={me} problem={leaving} open={menu} onClose={closeMenu} onLogOut={logOut} />
+      <Areas value={me.areas}>{page()}</Areas>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { KIND, PageProps, rupees, useData } from './common';
 const PERIODS = [7, 30, 90];
 
 /** The charts of the dashboard. */
-export default function Trends({ onLoggedOut }: PageProps) {
+export default function Trends({ money, onLoggedOut }: { money: boolean } & PageProps) {
   const [days, setDays] = useState(30);
   const ask = useCallback(() => api.trends(days), [days]);
   const { data, error, reload } = useData(ask, onLoggedOut);
@@ -25,14 +25,14 @@ export default function Trends({ onLoggedOut }: PageProps) {
       {data && (
         // The old charts stay, a little pale, until the new numbers are here.
         <div className={data.days.length === days ? 'charts' : 'charts old'}>
-          <Card title="Money received" size="big" value={rupees(sum('received'))} note={`in ${data.days.length} days, ${rupees(sum('refunded'))} returned`}>
+          {money && <Card title="Money received" size="big" value={rupees(sum('received'))} note={`in ${data.days.length} days, ${rupees(sum('refunded'))} returned`}>
             {sum('received') + sum('refunded') === 0 ? <Nothing>No payments in these days.</Nothing> : (
               <DayChart
                 name="Received" form="line" text={rupees}
                 days={data.days.map(d => ({ day: d.day, value: d.received, more: d.refunded ? `${rupees(d.refunded)} returned` : undefined }))}
               />
             )}
-          </Card>
+          </Card>}
           <Card title="Where bookings stand" size="small">
             <Split
               none="No bookings in these days."

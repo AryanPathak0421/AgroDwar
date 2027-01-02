@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, ApiError, BookingKind, Dashboard as Data } from './api';
+import { api, ApiError, BookingKind, Dashboard as Data, Me } from './api';
 import { rupees } from './common';
-import { sections } from './sections';
+import { mayOpen, sections } from './sections';
 import { Icon } from './Sidebar';
 import Trends from './Trends';
 
@@ -32,7 +32,7 @@ const card = (x: { id: string; title: string; n: number | string; note: string }
   </a>
 );
 
-export default function Dashboard({ onLoggedOut }: { onLoggedOut: () => void }) {
+export default function Dashboard({ me, onLoggedOut }: { me: Me; onLoggedOut: () => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -50,6 +50,7 @@ export default function Dashboard({ onLoggedOut }: { onLoggedOut: () => void }) 
     const fresh = sum('fresh');
     return { id: fresh ? `${id}/new` : `${id}/open`, title, n: sum('open'), note: fresh ? `${fresh} new` : 'Nothing new' };
   };
+  const mine = (x: { id: string }) => mayOpen(sections.find(s => s.id === x.id.split('/')[0])!, me.areas);
   const hidden = (n: number) => (n ? `${n} hidden from the app` : 'All shown in the app');
   return (
     <main>
@@ -67,14 +68,14 @@ export default function Dashboard({ onLoggedOut }: { onLoggedOut: () => void }) 
               { id: 'support', title: 'Support', n: data.waiting, note: 'Waiting for a reply' },
               { id: 'vendors/review', title: 'Vendors', n: data.vendors, note: 'Waiting for approval' },
               { id: 'approvals', title: 'Vendor approvals', n: data.vendorItems, note: 'Rates, products and machines' },
-              { id: 'payouts/pending', title: 'Payouts', n: data.payouts, note: 'Asked for by vendors' },
-            ].map(card)}
+              { id: 'payouts/open', title: 'Payouts', n: data.payouts, note: 'Asked for by vendors' },
+            ].filter(mine).map(card)}
           </div>
-          <Trends onLoggedOut={onLoggedOut} />
+          <Trends money={me.areas.includes('money')} onLoggedOut={onLoggedOut} />
           <h2 className="block-title">Overview</h2>
           <div className="counts three">
             {[
-              { id: 'payments', title: 'Received', n: rupees(data.received), note: `Last 30 days, ${rupees(data.refunded)} returned` },
+              { id: 'payments', title: 'Received', n: rupees(data.received ?? 0), note: `Last 30 days, ${rupees(data.refunded ?? 0)} returned` },
               { id: 'customers', title: 'Customers', n: data.customers, note: `${data.newCustomers} new in the last 7 days` },
               {
                 id: data.subscriptions.ending ? 'subscriptions/ending' : 'subscriptions', title: 'Vendor subscriptions', n: data.subscriptions.active,
@@ -83,7 +84,7 @@ export default function Dashboard({ onLoggedOut }: { onLoggedOut: () => void }) 
               { id: 'products', title: 'Products', n: data.products.shown, note: hidden(data.products.hidden) },
               { id: 'services', title: 'Services', n: data.services.shown, note: hidden(data.services.hidden) },
               { id: 'machines', title: 'Machines', n: data.machines.shown, note: hidden(data.machines.hidden) },
-            ].map(card)}
+            ].filter(mine).map(card)}
           </div>
           <div className="attention">
             <Attention title="Out of stock" none="Every product is in stock." items={data.soldOut} href="#products/out" />

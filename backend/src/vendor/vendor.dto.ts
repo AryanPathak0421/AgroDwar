@@ -57,6 +57,31 @@ export class ProfileDto {
   gst: string;
 }
 
+/** Where the office sends the money: a bank account, a UPI ID or both. */
+export class PayDetailsDto {
+  @Text('Account holder name', 80)
+  holder: string;
+
+  @Trim()
+  @Matches(/^(\d{9,18})?$/, { message: 'Account number has 9 to 18 digits' })
+  account: string;
+
+  @Trim()
+  @Matches(/^([A-Z]{4}0[A-Z0-9]{6})?$/, { message: 'IFSC has 11 letters and numbers, such as ABCD0123456' })
+  ifsc: string;
+
+  @Matches(/^[6-9]\d{9}$/, { message: 'Mobile number has 10 digits' })
+  mobile: string;
+
+  @Trim()
+  @Matches(/^([\w.-]{2,60}@[a-zA-Z][a-zA-Z0-9.]{1,30})?$/, { message: 'UPI ID looks like name@bank' })
+  upi: string;
+
+  /** File name, as given by POST /vendor/papers. */
+  @IsString({ message: 'Add the photo of the QR code again' })
+  qr: string;
+}
+
 export class OnlineDto {
   @IsBoolean({ message: 'Choose online or offline' })
   online: boolean;
@@ -86,6 +111,20 @@ class OwnItemDto {
 
   @Matches(PHOTO, { message: 'Add a photo' })
   photo: string;
+}
+/** A service that the office does not have. */
+export class ServiceItemDto extends OwnItemDto {
+  @Rupees('Price')
+  price: number;
+
+  @Text('Price is for', 30)
+  unit: string;
+
+  @Text('Description', 500)
+  about: string;
+
+  @Lines('What the customer gets', 12, 1)
+  includes: string[];
 }
 export class ProductItemDto extends OwnItemDto {
   @Text('Size or weight', 40)
@@ -171,4 +210,10 @@ export class JobPhotosDto {
 export class WithdrawDto {
   @Rupees('Amount')
   amount: number;
+
+  /** Left out: as they were saved before. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PayDetailsDto)
+  details?: PayDetailsDto;
 }

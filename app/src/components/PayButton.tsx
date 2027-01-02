@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import RazorpayCheckout from 'react-native-razorpay';
 import { Dialog } from './Dialog';
 import { Booking, dueOf } from '../data/bookings';
+import { Note } from './ui';
 import { rupees } from '../pricing';
 import { useApp } from '../state/AppState';
 import { useCatalog } from '../state/Catalog';
@@ -21,7 +22,7 @@ export default function PayButton({
   auto?: boolean;
   style?: React.ComponentProps<typeof PrimaryButton>['style'];
 }) {
-  const { startPayment, checkPayment } = useApp();
+  const { startPayment, checkPayment, payCash } = useApp();
   const { settings } = useCatalog();
   const { busy, run } = useAction();
   const due = settings.payOnline ? dueOf(b) : 0;
@@ -67,5 +68,15 @@ export default function PayButton({
       pay();
     }
   }, [auto, due, pay]);
-  return due > 0 ? <PrimaryButton label={`Pay ${rupees(due)} online`} busy={busy} style={style} onPress={pay} /> : null;
+  return (
+    <>
+      {b.awaitingPayment && !b.cancelled && (
+        <Note text="The vendor gets your booking when it is paid, or when you choose cash. After one day without either it is cancelled." />
+      )}
+      {due > 0 && <PrimaryButton label={`Pay ${rupees(due)} online`} busy={busy} style={style} onPress={pay} />}
+      {b.awaitingPayment && !b.cancelled && (
+        <PrimaryButton variant="outline" label="Pay cash instead" busy={busy} style={style} onPress={() => run(() => payCash(id))} />
+      )}
+    </>
+  );
 }

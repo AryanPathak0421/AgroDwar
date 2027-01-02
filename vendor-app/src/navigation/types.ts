@@ -9,8 +9,10 @@ export type RootStackParamList = {
   Tabs: { screen: 'Home' | 'Jobs' | 'Listings' | 'Wallet' | 'Account' } | undefined;
   Job: { id: string };
   Quote: { id: string };
-  ListingForm: { category: Category; id?: string };
+  /** `own`: a service that is not on the list of the office. */
+  ListingForm: { category: Category; id?: string; own?: boolean };
   Report: undefined;
   Notices: undefined;
+  Withdraw: undefined;
   EditProfile: { part: ProfilePart; kinds?: Category[] };
 };

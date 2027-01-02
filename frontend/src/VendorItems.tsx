@@ -14,16 +14,16 @@ const LABELS: Record<string, string> = {
   name: 'Name', price: 'Price', mrp: 'MRP', note: 'Size or weight', group: 'Category', stock: 'Pieces in stock', about: 'Description',
   rateHour: 'Rent per hour', rateDay: 'Rent per day', rateWeek: 'Rent per week', rateMonth: 'Rent per month',
   minHours: 'Shortest rental in hours', driver: 'Operator per day', delivery: 'Delivery and pickup', deposit: 'Refundable deposit',
-  specs: 'Specifications',
+  specs: 'Specifications', unit: 'Price is for', includes: 'The customer gets',
 };
-const PLAIN = ['note', 'group', 'stock', 'about', 'minHours', 'specs', 'name'];
+const PLAIN = ['unit', 'includes', 'note', 'group', 'stock', 'about', 'minHours', 'specs', 'name'];
 const show = (key: string, value: unknown) =>
   Array.isArray(value) ? value.join(', ') : PLAIN.includes(key) ? String(value) : rupees(value);
 
 export function OfferText({ item: { kind, data, base } }: { item: VendorItem }) {
   return kind === 'rental'
     ? <>{rupees(data.rateDay)} per day</>
-    : <>{rupees(data.price)}{base && ` ${base.unit}, your price ${rupees(base.price)}`}</>;
+    : <>{rupees(data.price)}{base ? ` ${base.unit}, your price ${rupees(base.price)}` : data.unit ? ` ${data.unit}` : ''}</>;
 }
 
 export default function VendorItems({ status, onLoggedOut }: { status: string } & PageProps) {
@@ -92,6 +92,7 @@ export function OfferDialog({ item, vendor, onClose, onLoggedOut }: {
       {typeof data.photo === 'string' && <img className="offer-photo" src={data.photo} alt={item.name} />}
       <dl>
         {base && <><dt>Your price</dt><dd>{rupees(base.price)} {base.unit}</dd></>}
+        {!base && kind === 'service' && <><dt>New service</dt><dd>You do not have it. Customers see it under the name of this vendor.</dd></>}
         {Object.keys(LABELS).filter(key => key in data).map(key => {
           const before = live && key !== 'stock' && show(key, live[key]);
           const now = show(key, key === 'stock' ? item.stock ?? data.stock : data[key]);

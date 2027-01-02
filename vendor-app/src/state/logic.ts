@@ -1,4 +1,4 @@
-import type { Profile, VendorState } from '../api';
+import type { PayTo, Profile, VendorState } from '../api';
 import { Category, papersFor } from '../data/catalog';
 import { DAYS, rupees } from '../data/format';
 import { KIND } from '../data/jobs';
@@ -14,6 +14,16 @@ export const profileToEdit = ({ profile, askedKinds }: VendorState): Profile => 
   kinds: askedKinds.length ? askedKinds : profile.kinds,
 });
 export const missingPapers = (p: Profile) => papersFor(p.kinds).filter(x => !p.papers[x.id]);
+
+function accountError({ account, ifsc }: { account: string; ifsc: string }): string {
+  if (!/^\d{9,18}$/.test(account)) {
+    return 'Account number has 9 to 18 digits.';
+  }
+  if (/^[A-Z]{5}\d{4}[A-Z]$/.test(ifsc)) {
+    return 'That is a PAN number. The IFSC is in your passbook or on a cheque, such as ABCD0123456.';
+  }
+  return /^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc) ? '' : 'IFSC has 11 letters and numbers, such as ABCD0123456. The fifth is a zero.';
+}
 
 /** The first thing wrong with a part of the profile, or ''. The server checks it all again. */
 export function profileError(part: ProfilePart, p: Profile): string {
@@ -35,14 +45,8 @@ export function profileError(part: ProfilePart, p: Profile): string {
       if (!p.holder.trim()) {
         return 'Fill the account holder name.';
       }
-      if (!/^\d{9,18}$/.test(p.account)) {
-        return 'Account number has 9 to 18 digits.';
-      }
-      if (/^[A-Z]{5}\d{4}[A-Z]$/.test(p.ifsc)) {
-        return 'That is a PAN number. The IFSC is in your passbook or on a cheque, such as ABCD0123456.';
-      }
-      if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(p.ifsc)) {
-        return 'IFSC has 11 letters and numbers, such as ABCD0123456. The fifth is a zero.';
+      if (accountError(p)) {
+        return accountError(p);
       }
       return !p.gst || /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(p.gst)
         ? ''
@@ -52,42 +56,28 @@ export function profileError(part: ProfilePart, p: Profile): string {
 
 /* ---------- Money ---------- */
 
-export type Entry = {
-  key: string;
-  at: number;
-  label: string;
-  amount: number;
-  type: 'earning' | 'payout' | 'cash' | 'payin';
-  /** Payouts that were asked for and not paid: they do not change the balance. */
-  tag?: 'Requested' | 'Refused';
-};
-/** Everything that makes up the balance, newest first. */
-export function entriesOf({ finished, payments, withdrawals }: VendorState): Entry[] {
-  const list: Entry[] = [
-    ...finished.map(f => ({
-      key: `job${f.id}`, at: f.at, label: `${f.title}, ${f.id}`, amount: f.gross - f.commission, type: 'earning' as const,
-    })),
-    ...payments.map(p => ({
-      key: `pay${p.id}`,
-      at: p.at,
-      amount: p.kind === 'payin' ? p.amount : -p.amount,
-      ...(p.kind === 'received'
-        ? { label: `Cash you took, ${p.bookingId}`, type: 'cash' as const }
-        : p.kind === 'payin'
-        ? { label: 'You paid the office', type: 'payin' as const }
-        : { label: ['Paid to you', p.method, p.note].filter(Boolean).join(', '), type: 'payout' as const }),
-    })),
-    ...withdrawals.filter(w => w.status !== 'paid').map(w => ({
-      key: `ask${w.id}`,
-      at: w.at,
-      label: w.status === 'rejected' ? `Payout refused: ${w.reason}` : `To bank account ending ${w.account}`,
-      amount: -w.amount,
-      type: 'payout' as const,
-      tag: w.status === 'rejected' ? ('Refused' as const) : ('Requested' as const),
-    })),
-  ];
-  return list.sort((a, b) => b.at - a.at);
+/** The first thing wrong with where the money should go, or ''. */
+export function payToError(p: PayTo): string {
+  if (!p.holder.trim()) {
+    return 'Fill the account holder name.';
+  }
+  if (!/^[6-9]\d{9}$/.test(p.mobile)) {
+    return 'Mobile number has 10 digits.';
+  }
+  if (!p.account && !p.ifsc && !p.upi) {
+    return 'Fill a bank account or a UPI ID.';
+  }
+  if (p.account || p.ifsc) {
+    const error = accountError(p);
+    if (error) {
+      return error;
+    }
+  }
+  return !p.upi || /^[\w.-]{2,60}@[a-zA-Z][a-zA-Z0-9.]{1,30}$/.test(p.upi) ? '' : 'UPI ID looks like name@bank.';
 }
+/** "account ending 1234 or name@bank" */
+export const placeOf = ({ account, upi }: { account: string; upi: string }) =>
+  [account && `account ending ${account.slice(-4)}`, upi].filter(Boolean).join(' or ');
 
 export type Report = { jobs: number; gross: number; commission: number; net: number };
 /** Finished jobs since `from`, for one kind of business or all of them. */
@@ -99,7 +89,9 @@ export function reportOf({ finished }: Pick<VendorState, 'finished'>, from: numb
 }
 
 export const withdrawError = ({ minWithdrawal, money }: VendorState, amount: number) =>
-  amount < minWithdrawal
+  money.blocked
+    ? `Pay your commission of ${rupees(money.owed)} to the office first.`
+    : amount < minWithdrawal
     ? `Withdraw ${rupees(minWithdrawal)} or more.`
     : amount > money.available
     ? `You can withdraw up to ${rupees(money.available)} now.`

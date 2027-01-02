@@ -1,18 +1,17 @@
 import { useState } from 'react';
-import { api, VendorMoney } from './api';
+import { api } from './api';
 import BookingDialog from './BookingDialog';
-import { Dialog, MoneyForm, PageProps, rupees, timeOf, usePages } from './common';
+import { PageProps, rupees, timeOf, usePages } from './common';
 
 const names = { received: 'Received', refund: 'Returned to customer', payout: 'Paid to vendor', payin: 'Received from vendor', subscription: 'Subscription of vendor' };
 
 export default function Payments({ onLoggedOut }: PageProps) {
   const { data, busy, more, problem, reload } = usePages(api.payments, x => x.id, onLoggedOut);
   const [open, setOpen] = useState<number | null>(null);
-  const [vendor, setVendor] = useState<VendorMoney | null>(null);
   return (
     <main>
       <h1>Payments</h1>
-      <p className="quiet">Online payments through Razorpay appear by themselves. Cash, refunds and payouts are written down by hand.</p>
+      <p className="quiet">Online payments and refunds through Razorpay appear by themselves. Cash and payouts are written down by hand.</p>
       {problem}
       {data && (
         <>
@@ -28,24 +27,7 @@ export default function Payments({ onLoggedOut }: PageProps) {
               <div key={title} className="panel"><span>{title}</span><strong>{rupees(n)}</strong><small>{note}</small></div>
             ))}
           </div>
-          <h2 className="block-title">Vendors</h2>
-          {data.vendors.length === 0 ? <p className="quiet">A vendor appears here after the first finished booking.</p> : (
-            <table>
-              <thead><tr><th>Vendor</th><th className="number">Finished</th><th className="number">Earned</th><th className="number">Paid</th><th className="number">To pay</th><th><span className="sr">Pay</span></th></tr></thead>
-              <tbody>
-                {data.vendors.map(v => (
-                  <tr key={v.id}>
-                    <td><strong>{v.name}</strong></td>
-                    <td data-label="Finished" className="number">{v.jobs}</td>
-                    <td data-label="Earned after commission" className="number">{rupees(v.earned)}</td>
-                    <td data-label="Paid" className="number">{rupees(v.paid)}</td>
-                    <td data-label="To pay" className="number"><strong>{v.due < 0 ? `Owes ${rupees(-v.due)}` : rupees(v.due)}</strong></td>
-                    <td className="edit">{v.due > 0 && <button className="outline" aria-label={`Record payout to ${v.name}`} onClick={() => setVendor(v)}>Record payout</button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <p className="quiet">What each vendor gets and owes is in <a href="#payouts">Payouts</a>, and every movement in the <a href="#ledger">Ledger</a>.</p>
           <h2 className="block-title">All payments</h2>
           {data.rows.length === 0 ? <p className="quiet">No payments yet.</p> : (
             <table>
@@ -72,19 +54,6 @@ export default function Payments({ onLoggedOut }: PageProps) {
       )}
       {!data && busy && <p className="quiet">Please wait</p>}
       {open && <BookingDialog number={open} onLoggedOut={onLoggedOut} onClose={() => { setOpen(null); reload(); }} />}
-      {vendor && (
-        <Dialog title={`Payout to ${vendor.name}`} onClose={() => setVendor(null)}>
-          <p>Pay the vendor first, then write it down here. No money is sent from this page.</p>
-          <MoneyForm
-            label="Save payout" amount={vendor.due} onLoggedOut={onLoggedOut}
-            onSave={async body => {
-              await api.payout({ vendorId: vendor.id, ...body });
-              setVendor(null);
-              reload();
-            }}
-          />
-        </Dialog>
-      )}
     </main>
   );
 }

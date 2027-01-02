@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { RETURNED } from '../bookings/machines.js';
 import { codeOf, stepsOf } from '../bookings/rules.js';
+import { needCategory } from '../finance/categories.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { storePhoto, UPLOADS } from '../photos.js';
 import { PrismaService } from '../prisma.service.js';
@@ -33,7 +34,8 @@ const lists = {
   faqs: { table: 'faq', dto: FaqDto },
 } as const;
 type List = keyof typeof lists;
-type Row = { name: string; active: boolean; checked?: boolean; updatedAt?: string };
+const KIND: Partial<Record<List, string>> = { products: 'order', services: 'service', machines: 'rental' };
+type Row = { group?: string; name: string; active: boolean; checked?: boolean; updatedAt?: string };
 
 @Injectable()
 export class AdminCatalogService {
@@ -49,7 +51,10 @@ export class AdminCatalogService {
     // The id never changes, so it is not only the name; bookings point to it.
     const words = data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-|-$/g, '');
     const id = `${words || 'item'}-${randomBytes(3).toString('hex')}`;
-    return this.unique(this.table(list as List).create({ data: { ...data, id } }));
+    const more = list === 'vendors'
+      ? { commission: (await this.prisma.settings.findUniqueOrThrow({ where: { id: 1 } })).vendorCommission }
+      : {};
+    return this.unique(this.table(list as List).create({ data: { ...data, ...more, id } }));
   }
 
   async change(list: string, id: string, body: unknown) {
@@ -167,6 +172,10 @@ export class AdminCatalogService {
       } else if (!row.owner) {
         throw new BadRequestException('Owner: choose a vendor or write a name');
       }
+    }
+    const sorted: Row = row;
+    if (KIND[list] && sorted.group) {
+      sorted.group = (await needCategory(this.prisma, KIND[list], sorted.group)).name;
     }
     return row;
   }

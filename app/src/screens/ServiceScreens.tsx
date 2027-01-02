@@ -198,8 +198,12 @@ function BookServiceForm({ item }: { item: Service }) {
         </>
       )}
       <AddressSection title="Service address" />
-      <SectionTitle icon="hardHat" tone="blue" title="Choose a vendor" />
-      <OptionList options={options} value={chosen.id} onChange={setVendor} />
+      {!item.seller && (
+        <>
+          <SectionTitle icon="hardHat" tone="blue" title="Choose a vendor" />
+          <OptionList options={options} value={chosen.id} onChange={setVendor} />
+        </>
+      )}
       <View style={s.gap}>
         <Field
           label="Note for vendor (optional)"

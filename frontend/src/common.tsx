@@ -1,7 +1,11 @@
-import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, BookingKind, Page } from './api';
+import { createContext, FormEvent, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { api, ApiError, Area, BookingKind, Page } from './api';
 
 export type PageProps = { onLoggedOut: () => void };
+
+/** What the admin who is logged in may do. The server checks it as well. */
+export const Areas = createContext<readonly Area[]>([]);
+export const useMay = (area: Area) => useContext(Areas).includes(area);
 
 export const rupees = (n: unknown) => `₹${Number(n).toLocaleString('en-IN')}`;
 const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });

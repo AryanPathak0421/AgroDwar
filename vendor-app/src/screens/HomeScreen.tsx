@@ -55,7 +55,7 @@ export default function HomeScreen() {
 
       <View style={s.stats}>
         <Stat icon="rupee" tone="green" value={rupees(money.earned)} label="Total earnings" onPress={() => navigation.navigate('Report')} />
-        <Stat icon="bank" tone="purple" value={rupees(money.balance)} label="Wallet balance" onPress={() => navigation.navigate('Wallet')} />
+        <Stat icon="bank" tone="purple" value={rupees(money.wallet)} label="Wallet balance" onPress={() => navigation.navigate('Wallet')} />
         <Stat icon="clock" tone="yellow" value={String(running.length)} label="Running jobs" onPress={openJobs('Running')} />
         <Stat icon="checkCircle" tone="blue" value={String(jobs.filter(isDone).length)} label="Completed" onPress={openJobs('Done')} />
       </View>

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { api, Booking } from './api';
-import { askFirst, Dialog, KIND, MoneyForm, PageProps, Phone, ReplyForm, rupees, timeOf, useData, useWork } from './common';
+import { askFirst, Dialog, KIND, MoneyForm, PageProps, Phone, ReplyForm, rupees, timeOf, useData, useMay, useWork } from './common';
 
 type Line = { label: string; amount: string };
 /** The same reasons as on the server. */
@@ -89,6 +89,8 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
       // Someone else was faster: show how it is now, with the message.
       problem => problem.status === 409 && onStale(),
     );
+  const may = useMay('bookings');
+  const money = useMay('money');
   const kept = b.received - b.refunded;
   const due = b.cancelled ? 0 : b.total - b.received;
   /** What goes back now: all of a cancelled booking, else what is left of the deposit. */
@@ -108,7 +110,7 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
         ))}
       </ol>
       {error && <p role="alert" className="error">{error}</p>}
-      {b.next && (
+      {may && b.next && (
         <button disabled={busy} onClick={() => work('step', { from: b.step })}>Move to: {b.next}</button>
       )}
       {b.open && b.quote?.status === 'sent' && <p className="quiet">Waiting for the customer to answer the quotation.</p>}
@@ -123,7 +125,7 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
         </dl>
       </section>
 
-      {b.open && (
+      {may && b.open && (
         <section>
           <h3>Vendor</h3>
           {b.vendors.length === 0 && !b.vendorId ? (
@@ -144,7 +146,8 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
           )}
         </section>
       )}
-      {!b.open && b.vendorName && <section><h3>Vendor</h3><p>{b.vendorName}</p></section>}
+      {!(may && b.open) && b.vendorName && <section><h3>Vendor</h3><p>{b.vendorName}</p></section>}
+      {money && b.split && b.bill.length > 0 && <Share b={b} />}
 
       {b.quote && (
         <section>
@@ -154,7 +157,7 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
           <p className="quiet">{b.quote.note}</p>
         </section>
       )}
-      {b.canQuote && (
+      {may && b.canQuote && (
         <section>
           <h3>{b.quote ? 'Send a new quotation' : 'Send a quotation'}</h3>
           <form
@@ -189,7 +192,7 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
         <section>
           <h3>Visits: {b.visits.length} of {b.visitsTotal}</h3>
           {b.visits.length > 0 && <ul className="log">{b.visits.map(v => <li key={v.id}><small>{timeOf(v.at)}</small>{v.text}</li>)}</ul>}
-          {b.canVisit ? (
+          {may && b.canVisit ? (
             <form
               className="stack"
               onSubmit={async event => {
@@ -206,7 +209,7 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
         </section>
       )}
 
-      {b.canCharge && (
+      {may && b.canCharge && (
         <section>
           <h3>Extra time, damage and other charges</h3>
           <p className="quiet">Look at the machine when it comes back. {b.deposit ? `${rupees(b.deposit)} of the deposit can be used.` : 'No deposit is left.'}</p>
@@ -239,10 +242,17 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
             ))}
           </ul>
         )}
-        {b.payments.some(p => p.by === 'Razorpay') && kept > 0 && (
-          <p className="quiet">To return an online payment, refund it in the Razorpay Dashboard first, then record it here.</p>
+        {b.refunds.some(r => r.status !== 'done') && (
+          <ul className="log">
+            {b.refunds.filter(r => r.status !== 'done').map(r => (
+              <li key={r.id}>
+                <small>{timeOf(r.createdAt)}, {r.by}</small>
+                Refund of {rupees(r.amount)} {r.status === 'failed' ? <strong className="error">failed: {r.problem}</strong> : 'is on its way at Razorpay'}
+              </li>
+            ))}
+          </ul>
         )}
-        {due > 0 && (
+        {money && due > 0 && (
           <details>
             <summary>Record a payment received</summary>
             <MoneyForm
@@ -254,9 +264,16 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
         {toReturn > 0 && (b.cancelled || b.kind === 'rental') && (
           <p className="notice">{b.cancelled ? 'To return to the customer' : 'Deposit to return after the check'}: <strong>{rupees(toReturn)}</strong></p>
         )}
-        {kept > 0 && (
+        {money && b.refundable > 0 && (
           <details>
-            <summary>Record money returned</summary>
+            <summary>Refund through Razorpay</summary>
+            <Refund key={b.refundable} b={b} start={Math.min(toReturn || b.refundable, b.refundable)} onChange={onChange} onLoggedOut={onLoggedOut} />
+          </details>
+        )}
+        {money && kept > 0 && (
+          <details>
+            <summary>Record money returned by hand</summary>
+            {b.refundable > 0 && <p className="quiet">For money that you gave back in another way. Use the refund above for online payments.</p>}
             <MoneyForm
               key={`${kept} ${toReturn}`} label="Save refund" amount={toReturn || kept} onLoggedOut={onLoggedOut}
               onSave={async body => onChange(await api.work(b.number, 'payment', { kind: 'refund', ...body }))}
@@ -281,12 +298,12 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
       <section>
         <h3>History</h3>
         <ul className="log">
-          {[...b.events].reverse().map(e => <li key={e.id}><small>{timeOf(e.at)}{e.own && ', customer'}</small>{e.text}</li>)}
+          {[...b.events].reverse().map(e => <li key={e.id}><small>{timeOf(e.at)}{e.own && ', customer'}{e.office && ', only the office sees this'}</small>{e.text}</li>)}
           <li><small>{timeOf(b.createdAt)}, customer</small>{b.steps[0]}</li>
         </ul>
       </section>
 
-      {b.open && (
+      {may && b.open && (
         <details>
           <summary className="danger">Cancel this booking</summary>
           <form
@@ -305,5 +322,63 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
         </details>
       )}
     </>
+  );
+}
+
+/** Who gets what, line by line. */
+function Share({ b }: { b: Booking }) {
+  const { vendor, platform } = b.split!;
+  const taken = b.lines.reduce((sum, l) => sum + (l.commission ?? 0), 0);
+  return (
+    <section>
+      <h3>Commission</h3>
+      <dl className="bill">
+        {b.lines.length === 0 && <><dt>{b.commission}% of everything, as agreed before there were categories</dt><dd>{rupees(platform)}</dd></>}
+        {b.lines.map(l => [
+          <dt key={l.id}>{l.name}{l.quantity > 1 && ` x ${l.quantity}`}<small>{l.category}, {l.rate}% of {rupees(l.amount)}</small></dt>,
+          <dd key={`${l.id} amount`}>{rupees(l.commission ?? 0)}</dd>,
+        ])}
+        {b.lines.length > 0 && taken !== platform && <><dt>Coupon, paid by the office</dt><dd>− {rupees(taken - platform)}</dd></>}
+        <dt><strong>The office keeps</strong></dt><dd><strong>{rupees(platform)}</strong></dd>
+        <dt><strong>The vendor gets</strong></dt><dd><strong>{rupees(vendor)}</strong></dd>
+      </dl>
+      <p className="quiet">
+        {b.settledAt ? `In the ledger since ${timeOf(b.settledAt)}.` : b.cancelled ? 'Cancelled, so nothing is shared.' : 'Goes to the ledger once it is finished and paid.'}
+        {b.specialRate !== null && ` ${b.specialRate}% was agreed with this vendor.`}
+      </p>
+    </section>
+  );
+}
+
+function Refund({ b, start, onChange, onLoggedOut }: { b: Booking; start: number; onChange: (b: Booking) => void } & PageProps) {
+  const [amount, setAmount] = useState(String(start));
+  const [reason, setReason] = useState('');
+  const { busy, error, run } = useWork(onLoggedOut);
+  return (
+    <form
+      className="stack"
+      onSubmit={async event => {
+        event.preventDefault();
+        const text = `${rupees(amount)} goes back to ${b.user.name ?? 'the customer'} right away. This cannot be undone.`;
+        if (await askFirst('Refund this money?', text, 'Refund', 'Not yet')) {
+          await run(async () => onChange(await api.refund(b.number, Number(amount), reason)));
+        }
+      }}
+    >
+      <p className="quiet">
+        Up to {rupees(b.refundable)}, to the account the customer paid from.
+        {b.settledAt && b.vendorId && ' The vendor and the office both give back their part.'}
+      </p>
+      <label>
+        Amount (₹)
+        <input
+          type="number" min={1} max={b.refundable} step={1} required data-typed={start} value={amount}
+          onChange={e => setAmount(e.target.value)} onWheel={e => e.currentTarget.blur()}
+        />
+      </label>
+      <label>Reason<input data-typed="" required maxLength={200} value={reason} onChange={e => setReason(e.target.value)} /></label>
+      {error && <p role="alert" className="error">{error}</p>}
+      <button disabled={busy}>{busy ? 'Please wait' : 'Refund'}</button>
+    </form>
   );
 }

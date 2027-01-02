@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { codeOf, isDone, isOpen, KINDS, statusOf, STEPS, today } from '../bookings/rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
-import { done, lockVendor, share, vendorMoney } from '../vendor/money.js';
+import { pay } from '../finance/ledger.js';
+import { done, lockVendor, OPEN, shared, vendorMoney } from '../vendor/money.js';
 import { asksAgain, tell, whereStatus } from '../vendor/rules.js';
 import { PAGE } from './admin-bookings.service.js';
 import { standing } from './admin-subscriptions.service.js';
@@ -31,7 +32,7 @@ const topTen = (sold: Map<string, number>) =>
 export class AdminOverviewService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async dashboard() {
+  async dashboard(finance: boolean) {
     const db = this.prisma;
     const since = (days: number) => ({ gte: new Date(Date.now() - days * DAY) });
     const shown = (table: { count(args?: object): Promise<number> }) =>
@@ -55,7 +56,7 @@ export class AdminOverviewService {
       db.payment.groupBy({ by: ['kind'], where: { at: since(30) }, _sum: { amount: true } }),
       db.subscription.findMany({ where: { cancelledOn: null, endsOn: { gte: today() } } }),
       db.vendorItem.count({ where: { status: 'pending' } }),
-      db.withdrawal.count({ where: { status: 'pending' } }),
+      db.withdrawal.count({ where: { status: { in: OPEN } } }),
     ]);
     const bookings = Object.fromEntries(
       KINDS.map(kind => {
@@ -71,13 +72,14 @@ export class AdminOverviewService {
     return {
       subscriptions: { active: states.filter(s => s === 'active').length + ending, ending },
       customers, newCustomers, products, services, machines, soldOut, booked, bookings, waiting, vendors, vendorItems: items, payouts,
-      received: sum('received'),
-      refunded: sum('refund'),
+      // Null: this admin does not work with money.
+      received: finance ? sum('received') : null,
+      refunded: finance ? sum('refund') : null,
     };
   }
 
   /** What the charts show. Every day is there, also one without anything. */
-  async trends({ days }: TrendsDto) {
+  async trends({ days }: TrendsDto, finance: boolean) {
     const start = new Date(new Date(`${today()}T00:00:00+05:30`).getTime() - (days - 1) * DAY);
     const [bookings, money, products, groups] = await Promise.all([
       this.prisma.booking.findMany({
@@ -110,7 +112,7 @@ export class AdminOverviewService {
         soldIn(b, names).forEach(([name, n]) => sold.set(name, (sold.get(name) ?? 0) + n));
       }
     }
-    for (const p of money) {
+    for (const p of finance ? money : []) {
       const day = byDay.get(dayOf(p.at));
       if (day) {
         day[p.kind === 'refund' ? 'refunded' : 'received'] += p.amount;
@@ -206,10 +208,10 @@ export class AdminOverviewService {
     return this.prisma.$transaction(async tx => {
       await lockVendor(tx, vendorId);
       const [vendor] = await vendorMoney(tx, vendorId);
-      if (!vendor || amount > vendor.due) {
+      if (!vendor || amount > vendor.free) {
         throw new BadRequestException('This is more than the vendor should get');
       }
-      await tx.payment.create({ data: { kind: 'payout', amount, method, note, by, vendorId } });
+      await pay(tx, { kind: 'payout', amount, method, note, by, vendorId });
       await tell(tx, vendorId, `₹${amount.toLocaleString('en-IN')} was paid to you by ${method}`);
       return { ok: true };
     });
@@ -223,7 +225,7 @@ export class AdminOverviewService {
       throw new BadRequestException('Choose a period of up to one year');
     }
     const period = { gte: start, lt: end };
-    const [bookings, money, products] = await Promise.all([
+    const [bookings, money, products, settled] = await Promise.all([
       this.prisma.booking.findMany({
         where: { createdAt: period },
         orderBy: { number: 'asc' },
@@ -231,6 +233,8 @@ export class AdminOverviewService {
       }),
       this.prisma.payment.groupBy({ by: ['kind'], where: { at: period }, _sum: { amount: true } }),
       this.prisma.product.findMany(short),
+      // Commission counts on the day it was earned.
+      this.prisma.booking.findMany({ where: { settledAt: period, vendorId: { not: null } }, include: { lines: true } }),
     ]);
     const sum = (kind: string) => money.find(m => m.kind === kind)?._sum.amount ?? 0;
     const names = new Map(products.map(p => [p.id, p.name]));
@@ -259,7 +263,7 @@ export class AdminOverviewService {
           open: list.filter(isOpen).length,
           cancelled: list.length - kept.length,
           value: value(kept),
-          commission: kept.filter(isDone).reduce((n, b) => n + b.total - b.deposit - share(b), 0),
+          commission: settled.filter(b => b.kind === kind).reduce((n, b) => n + shared(b).commission, 0),
         };
       }),
       top: topTen(sold),
@@ -345,9 +349,9 @@ export class AdminOverviewService {
   settings() {
     return this.prisma.settings.findUniqueOrThrow({ where: { id: 1 } });
   }
-  saveSettings({ deliveryFee, freeFrom, crops, vendorCommission, minWithdrawal }: SettingsDto) {
+  saveSettings({ deliveryFee, freeFrom, crops, vendorCommission, minWithdrawal, maxOwed }: SettingsDto) {
     return this.prisma.settings.update({
-      where: { id: 1 }, data: { deliveryFee, freeFrom, crops, vendorCommission, minWithdrawal },
+      where: { id: 1 }, data: { deliveryFee, freeFrom, crops, vendorCommission, minWithdrawal, maxOwed },
     });
   }
 }

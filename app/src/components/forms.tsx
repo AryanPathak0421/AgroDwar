@@ -181,13 +181,21 @@ export function PaymentPicker({
   value: string;
   onChange: (method: string) => void;
 }) {
+  const { payOnline } = useCatalog().settings;
   return (
     <>
       <SectionTitle icon="card" tone="purple" title="Payment" />
-      <OptionList options={paymentOptions} value={value} onChange={onChange} />
-      <Note text="Test version: no real money will be charged." />
+      <OptionList options={payOnline ? paymentOptions : paymentOptions.filter(o => o.id === 'Cash')} value={value} onChange={onChange} />
+      <Note text={payOnline ? 'Online payments go through Razorpay, on the next page. We never see your card or UPI PIN.' : 'You pay when it is delivered or done. Online payment is not open yet.'} />
     </>
   );
+}
+
+/** How the person wants to pay; only cash while the server takes no online payments. */
+export function usePayMethod() {
+  const { payOnline } = useCatalog().settings;
+  const [method, setMethod] = useState('UPI');
+  return [payOnline ? method : 'Cash', setMethod] as const;
 }
 
 const usesCoupon = (bill: PriceLine[], name: string) =>
@@ -210,7 +218,7 @@ export function usePayment({
   /** Amount the coupon applies to; the sum of `lines` when left out. */
   couponBase?: number;
 }) {
-  const [method, setMethod] = useState('UPI');
+  const [method, setMethod] = usePayMethod();
   const { bookings } = useApp();
   const [code, setCode] = useState('');
   const [coupon, setCoupon] = useState<string | null>(null);

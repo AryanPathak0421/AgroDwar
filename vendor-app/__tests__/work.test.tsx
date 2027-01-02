@@ -138,6 +138,31 @@ test("a service of the office is offered at the vendor's rate", async () => {
   expect(has(tree, 'Nothing more to add')).toBe(true);
 }, 60000);
 
+test('a service that the office does not have is sent, with the percent of its category', async () => {
+  await start({});
+  await openTab(tree, 'Listings');
+  await press(tree, 'Add service');
+  await press(tree, 'Add a new service');
+  await type(tree, 'Service name', 'Terrace garden');
+  expect(has(tree, '10% of the price')).toBe(true);
+  await press(tree, 'Design');
+  expect(has(tree, '20% of the price')).toBe(true);
+  await type(tree, 'Price (₹)', '5000');
+  await press(tree, 'per project');
+  await type(tree, 'Description', 'A garden on the roof');
+  await type(tree, 'What the customer gets, one on each line', 'Plants\nSoil');
+  await addPhoto(tree, 'Add photo');
+  const data = {
+    name: 'Terrace garden', group: 'Design', price: 5000, unit: 'per project', about: 'A garden on the roof',
+    includes: ['Plants', 'Soil'], photo: '/photos/file1.jpg',
+  };
+  server.next = s => ({ ...s, items: [item({ baseId: null, data })] });
+  await press(tree, 'Send for approval');
+  expect(server.last()).toEqual({ what: 'POST /vendor/items/service', body: data });
+  await press(tree, 'Edit Terrace garden');
+  expect(has(tree, 'Edit service')).toBe(true);
+}, 60000);
+
 test('a product is added, switched off, changed and deleted', async () => {
   await start({ profile: { ...approved().profile, kinds: ['order'] } });
   await openTab(tree, 'Listings');

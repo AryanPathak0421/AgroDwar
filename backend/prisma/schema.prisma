@@ -87,6 +87,11 @@ model Service {
   photo     String?
   position  Int
   home      Int?
+  /// Set when a vendor made it up; null: a service of the office.
+  vendorId  String?
+  vendor    Vendor?  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  /// Switched by the vendor.
+  available Boolean  @default(true)
   active    Boolean  @default(true)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 }
@@ -153,6 +158,9 @@ model Admin {
   /// Lower case.
   email        String         @unique
   passwordHash String
+  /// super, finance, catalog or support; see src/admin/roles.ts.
+  role         String         @default("super")
+  active       Boolean        @default(true)
   wrongTries   Int            @default(0)
   lockedUntil  DateTime?      @db.Timestamptz
   sessions     AdminSession[]
@@ -224,8 +232,10 @@ model Vendor {
   city          String
   /// Kinds of booking it takes: service, order, rental, drone.
   kinds         String[]
-  /// Percent of each booking that Agro Dwar keeps.
+  /// The percent of before there were categories. Not used for new bookings.
   commission    Int
+  /// Percent of this vendor in place of those of the categories; null: none.
+  specialRate   Int?
   /// Papers were seen and are in order.
   checked       Boolean         @default(false)
   note          String
@@ -245,6 +255,10 @@ model Vendor {
   account       String          @default("")
   ifsc          String          @default("")
   gst           String          @default("")
+  /// Other ways to be paid. `qr` is the file name of a private photo.
+  payMobile     String          @default("")
+  upi           String          @default("")
+  qr            String          @default("")
   /// File name of each paper. The files are private, see src/vendor/rules.ts.
   papers        Json            @default("{}")
   /// Kinds that an approved vendor wants from now on; empty: no change asked.
@@ -269,6 +283,8 @@ model Vendor {
   withdrawals   Withdrawal[]
   notices       VendorNotice[]
   subscriptions Subscription[]
+  ledger        LedgerEntry[]
+  services      Service[]
   updatedAt     DateTime        @default(now()) @updatedAt @db.Timestamptz(3)
 }
 
@@ -315,11 +331,16 @@ model Withdrawal {
   vendorId  String
   vendor    Vendor    @relation(fields: [vendorId], references: [id])
   amount    Int
-  /// pending, paid or rejected.
+  /// pending, approved (the money is still to be sent), paid or rejected.
   status    String    @default("pending")
   holder    String
   account   String
   ifsc      String
+  mobile    String    @default("")
+  upi       String    @default("")
+  qr        String    @default("")
+  /// The account or UPI ID is another one than in the payout before.
+  changed   Boolean   @default(false)
   /// Why it was refused.
   reason    String?
   /// The payout that settled it.
@@ -426,70 +447,88 @@ model Settings {
   deliveryFee      Int
   freeFrom         Int
   crops            String[]
-  /// Percent for a new vendor; each vendor can have another one.
+  /// Percent of a new category.
   vendorCommission Int      @default(10)
   /// Smallest amount that a vendor can ask for.
   minWithdrawal    Int      @default(500)
+  /// A vendor who owes more commission of cash jobs than this cannot ask for a payout.
+  maxOwed          Int      @default(2000)
   updatedAt        DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 }
 
 /// Prices, names and the address are copied, so later changes do not alter a booking.
 model Booking {
   /// Shown as AD1001.
-  number        Int              @id @default(autoincrement())
-  userId        String           @db.Uuid
-  user          User             @relation(fields: [userId], references: [id])
+  number          Int              @id @default(autoincrement())
+  userId          String           @db.Uuid
+  user            User             @relation(fields: [userId], references: [id])
   /// Made by the app; the same request sent twice makes one booking.
-  key           String
+  key             String
   /// service, amc, order, rental, drone or b2b.
-  kind          String
-  title         String
-  itemId        String?
-  when          String
-  address       String
+  kind            String
+  title           String
+  itemId          String?
+  when            String
+  address         String
   /// Lines of label and value.
-  details       Json
-  bill          Json
-  total         Int
+  details         Json
+  bill            Json
+  total           Int
   /// Part of `total` that goes back to the customer.
-  deposit       Int              @default(0)
-  coupon        String?
-  payment       String?
+  deposit         Int              @default(0)
+  coupon          String?
+  payment         String?
   /// Product ids and quantities of an order.
-  items         Json?
-  again         Json?
+  items           Json?
+  again           Json?
   /// Index into STEPS.
-  step          Int              @default(0)
-  cancelled     Boolean          @default(false)
-  vendorId      String?
-  vendor        Vendor?          @relation(fields: [vendorId], references: [id])
-  vendorName    String?
-  commission    Int              @default(0)
+  step            Int              @default(0)
+  cancelled       Boolean          @default(false)
+  vendorId        String?
+  vendor          Vendor?          @relation(fields: [vendorId], references: [id])
+  vendorName      String?
+  /// Percent. Bookings with lines are worked out from those, see src/finance/split.ts.
+  commission      Int              @default(0)
+  /// Percent that was agreed with this vendor, in place of those of the lines.
+  specialRate     Int?
+  /// Part of the price that the office pays for a coupon.
+  discount        Int              @default(0)
+  /// To be paid online first: the vendor does not see it yet.
+  awaitingPayment Boolean          @default(false)
+  /// When it was finished and paid, and its money was shared out. Less after a refund.
+  settledAt       DateTime?        @db.Timestamptz
+  vendorAmount    Int              @default(0)
+  platformAmount  Int              @default(0)
   /// The price is of this vendor, so nobody else can do it.
-  direct        Boolean          @default(false)
+  direct          Boolean          @default(false)
   /// Ids of vendors that did not want it.
-  passedBy      String[]         @default([])
+  passedBy        String[]         @default([])
   /// The customer tells it to the vendor when the work is done.
-  code          String?
-  codeTries     Int              @default(0)
+  code            String?
+  codeTries       Int              @default(0)
   /// Photos of the finished work or of damage.
-  photos        String[]         @default([])
-  visitsTotal   Int?
-  quote         Json?
-  rating        Int?
-  review        String?
-  reviewedAt    DateTime?        @db.Timestamptz
-  doneAt        DateTime?        @db.Timestamptz
-  createdAt     DateTime         @default(now()) @db.Timestamptz
-  events        BookingEvent[]
-  visits        Visit[]
-  payments      Payment[]
-  paymentOrders PaymentOrder[]
-  requests      SupportRequest[]
+  photos          String[]         @default([])
+  visitsTotal     Int?
+  quote           Json?
+  rating          Int?
+  review          String?
+  reviewedAt      DateTime?        @db.Timestamptz
+  doneAt          DateTime?        @db.Timestamptz
+  createdAt       DateTime         @default(now()) @db.Timestamptz
+  events          BookingEvent[]
+  visits          Visit[]
+  payments        Payment[]
+  paymentOrders   PaymentOrder[]
+  requests        SupportRequest[]
+  lines           BookingLine[]
+  refunds         Refund[]
+  ledger          LedgerEntry[]
 
   @@unique([userId, key])
   @@index([kind, createdAt])
   @@index([createdAt])
+  @@index([vendorId])
+  @@index([settledAt])
 }
 
 model BookingEvent {
@@ -499,6 +538,8 @@ model BookingEvent {
   text          String
   /// The customer did it, so it is no news in the app.
   own           Boolean  @default(false)
+  /// Only the office sees it.
+  office        Boolean  @default(false)
   at            DateTime @default(now()) @db.Timestamptz
 
   @@index([bookingNumber])
@@ -534,6 +575,7 @@ model Payment {
   by             String
   /// Id of the payment at Razorpay; the same one is never counted twice.
   gatewayId      String?       @unique
+  ledger         LedgerEntry[]
   at             DateTime      @default(now()) @db.Timestamptz
 
   @@index([bookingNumber])
@@ -572,4 +614,124 @@ model SupportRequest {
 
   @@index([userId])
   @@index([createdAt])
+}
+
+/// What commission is set for. `name` is the `group` of products, services and machines;
+/// drone spraying, care plans and projects have one each.
+model Category {
+  id         Int                @id @default(autoincrement())
+  /// service, order, rental, drone, amc or b2b.
+  kind       String
+  name       String
+  /// Percent of the price that the office keeps.
+  commission Int
+  position   Int                @default(0)
+  /// False: vendors cannot choose it for something new.
+  active     Boolean            @default(true)
+  changes    CommissionChange[]
+  createdAt  DateTime           @default(now()) @db.Timestamptz
+
+  @@unique([kind, name])
+}
+
+model CommissionChange {
+  id         Int      @id @default(autoincrement())
+  categoryId Int
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  from       Int
+  to         Int
+  by         String
+  at         DateTime @default(now()) @db.Timestamptz
+
+  @@index([categoryId])
+}
+
+/// What commission is taken of. Name, category and percent are copied when it is booked.
+model BookingLine {
+  id            Int     @id @default(autoincrement())
+  bookingNumber Int
+  booking       Booking @relation(fields: [bookingNumber], references: [number], onDelete: Cascade)
+  itemId        String?
+  name          String
+  category      String
+  quantity      Int     @default(1)
+  amount        Int
+  rate          Int
+  /// Rupees, once the booking is settled.
+  commission    Int?
+
+  @@index([bookingNumber])
+}
+
+/// Every movement of money, never changed and never deleted: a mistake is put right by another entry.
+/// bank: money of the office; held: of customers, for bookings that are not finished;
+/// wallet: what the office owes the vendor; owed: commission the vendor owes the office;
+/// income: what the office has earned. Always bank + owed = held + wallet + income.
+model LedgerEntry {
+  id            Int      @id @default(autoincrement())
+  /// Such as "payment:12" or "sale:1001", so nothing is written twice.
+  key           String   @unique
+  /// received, refund, sale, payout, payin, offset or subscription.
+  type          String
+  text          String
+  bank          Int      @default(0)
+  held          Int      @default(0)
+  wallet        Int      @default(0)
+  owed          Int      @default(0)
+  income        Int      @default(0)
+  vendorId      String?
+  vendor        Vendor?  @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  bookingNumber Int?
+  booking       Booking? @relation(fields: [bookingNumber], references: [number], onDelete: Restrict)
+  paymentId     Int?
+  payment       Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  by            String
+  at            DateTime @default(now()) @db.Timestamptz
+
+  @@index([vendorId, id])
+  @@index([bookingNumber])
+  @@index([at])
+}
+
+/// A refund through Razorpay. Once it is done it is also a Payment.
+model Refund {
+  id             Int       @id @default(autoincrement())
+  bookingNumber  Int
+  booking        Booking   @relation(fields: [bookingNumber], references: [number])
+  /// The payment at Razorpay that goes back.
+  gatewayPayment String
+  gatewayId      String?   @unique
+  amount         Int
+  /// started, pending (Razorpay has it), done or failed.
+  status         String    @default("started")
+  reason         String
+  /// Why it failed.
+  problem        String?
+  by             String
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+  doneAt         DateTime? @db.Timestamptz
+
+  @@index([bookingNumber])
+  @@index([status])
+}
+
+/// Messages of Razorpay that were worked on; the same one is done once.
+model WebhookEvent {
+  id   String   @id
+  type String
+  at   DateTime @default(now()) @db.Timestamptz
+}
+
+/// What admins did.
+model AuditLog {
+  id     Int      @id @default(autoincrement())
+  by     String
+  role   String
+  /// Such as "POST withdrawals/:id/decision".
+  action String
+  target String
+  body   Json
+  at     DateTime @default(now()) @db.Timestamptz
+
+  @@index([at])
 }

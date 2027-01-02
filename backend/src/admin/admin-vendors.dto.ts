@@ -1,6 +1,6 @@
 import { IsBoolean, IsISO8601, IsNumber, IsOptional, Max, Min } from 'class-validator';
 import { METHODS } from '../bookings/rules.js';
-import { OneOf, Rupees, Text, Whole } from '../validation.js';
+import { OneOf, OrNull, Rupees, Text, Whole } from '../validation.js';
 import { CustomersDto, PageDto } from './admin.dto.js';
 
 export class VendorsDto extends CustomersDto {
@@ -8,7 +8,7 @@ export class VendorsDto extends CustomersDto {
   state: string = '';
 }
 export class DecidedDto extends PageDto {
-  @OneOf('Status', ['', 'pending', 'approved', 'rejected', 'paid'])
+  @OneOf('Status', ['', 'pending', 'approved', 'rejected', 'paid', 'open'])
   state: string = '';
 }
 class DecisionDto {
@@ -20,17 +20,19 @@ export class VendorDecisionDto extends DecisionDto {
   @OneOf('Decision', ['approve', 'reject', 'suspend'])
   decision: 'approve' | 'reject' | 'suspend';
 
+  /** Percent of this vendor in place of those of the categories; null: none. Left out: as it was. */
   @IsOptional()
-  @Whole('Commission', 0, 100)
-  commission?: number;
+  @Whole('Special commission', 0, 100)
+  specialRate?: number | null;
 
   /** The version on the screen, so papers that were sent meanwhile are not approved unseen. */
   @IsISO8601({}, { message: 'Please open the vendor again' })
   updatedAt: string;
 }
 export class CommissionDto {
-  @Whole('Commission', 0, 100)
-  commission: number;
+  @OrNull()
+  @Whole('Special commission', 0, 100)
+  specialRate: number | null;
 }
 export class ItemDecisionDto extends DecisionDto {
   @IsBoolean({ message: 'Approve or refuse' })

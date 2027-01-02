@@ -220,7 +220,6 @@ export const kinds: Record<Kind, KindInfo> = {
       { key: 'name', label: 'Name', type: 'text' },
       { key: 'mobile', label: 'Mobile number', type: 'text', hint: '10 digits' },
       { key: 'city', label: 'City', type: 'text', suggest: true },
-      { key: 'commission', label: 'Commission in percent', type: 'number', hint: 'Agro Total keeps this part of each bill' },
       { key: 'kinds', label: 'Takes', type: 'many', wide: true, options: optionsOf(['service', 'order', 'rental', 'drone']) },
       { key: 'note', label: 'Note', type: 'long', wide: true, optional: true, hint: 'Only admins see it. Do not write bank or ID numbers here.' },
       position,

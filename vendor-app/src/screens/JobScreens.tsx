@@ -191,16 +191,12 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<RootStac
           {job.earned ? (
             <BillCard
               totalLabel="You earned"
-              lines={[
-                ...job.bill,
-                ...(job.deposit ? [{ label: 'Deposit given back', amount: -job.deposit }] : []),
-                { label: 'Commission', amount: -job.earned.commission },
-              ]}
+              lines={earnedLines(job, job.earned)}
             />
           ) : (
             <BillCard lines={job.bill} />
           )}
-          {!job.earned && !job.cancelled && <Note text="Commission is taken from this when the job is done." />}
+          {!job.earned && !job.cancelled && <Note text={`${job.share === null ? 'The office takes its commission from this' : `You get ${rupees(job.share)} of this after commission`} when the job is done.${job.couponByOffice ? ' The office pays for the coupon.' : ''}`} />}
           {job.deposit > 0 && !job.earned && !job.cancelled && (
             <Note
               text={
@@ -273,6 +269,18 @@ export function QuoteScreen({ route, navigation }: NativeStackScreenProps<RootSt
       <BillCard lines={lines.filter(l => l.amount > 0)} />
     </Screen>
   );
+}
+
+/** The bill turned into what the vendor keeps. */
+function earnedLines(job: Job, { commission, net }: NonNullable<Job['earned']>) {
+  const lines = [
+    ...job.bill,
+    ...(job.couponByOffice ? [{ label: 'Coupon, paid by the office', amount: job.couponByOffice }] : []),
+    ...(job.deposit ? [{ label: 'Deposit given back', amount: -job.deposit }] : []),
+    { label: 'Commission', amount: -commission },
+  ];
+  const back = lines.reduce((sum, l) => sum + l.amount, 0) - net;
+  return back ? [...lines, { label: 'Given back to the customer', amount: -back }] : lines;
 }
 
 const s = StyleSheet.create({

@@ -2,11 +2,14 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { codeOf, statusOf } from '../bookings/rules.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
-import { lockVendor, vendorMoney } from '../vendor/money.js';
+import { needCategory } from '../finance/categories.js';
+import { pay } from '../finance/ledger.js';
+import { lockVendor, OPEN, vendorMoney } from '../vendor/money.js';
 import { asksAgain, PAPERS, papersFor, tell, type VendorStatus, vendorStatus, whereStatus } from '../vendor/rules.js';
-import type { MachineItemDto, ProductItemDto } from '../vendor/vendor.dto.js';
+import type { MachineItemDto, ProductItemDto, ServiceItemDto } from '../vendor/vendor.dto.js';
 import { withRows } from '../vendor/vendor.service.js';
 import { PAGE } from './admin-bookings.service.js';
+import type { Area } from './roles.js';
 import type {
   DecidedDto, ItemDecisionDto, PayinDto, VendorDecisionDto, VendorsDto, WithdrawalDecisionDto,
 } from './admin-vendors.dto.js';
@@ -43,13 +46,14 @@ export class AdminVendorsService {
       waiting,
       rows: rows.map(v => ({
         id: v.id, name: v.name, ownerName: v.ownerName, mobile: v.mobile, city: v.city, kinds: v.kinds,
-        commission: v.commission, online: v.active && v.online, status: vendorStatus(v), asksAgain: this.again(v),
+        specialRate: v.specialRate, online: v.active && v.online, status: vendorStatus(v), asksAgain: this.again(v),
         items: v._count.items, bookings: v._count.bookings, submittedAt: v.submittedAt,
       })),
     };
   }
 
-  async one(id: string) {
+  /** Bank details and money only for those who work with money. */
+  async one(id: string, areas: readonly Area[]) {
     const v = await this.prisma.vendor.findUnique({
       where: { id },
       include: {
@@ -63,22 +67,24 @@ export class AdminVendorsService {
     }
     const [[money], items] = await Promise.all([vendorMoney(this.prisma, id), this.named(v.items)]);
     const papers = v.papers as Record<string, string>;
-    const { bookings, items: _, seenNotice: __, ...rest } = v;
+    const { bookings, items: _, seenNotice: __, withdrawals, holder, account, ifsc, upi, qr, payMobile, ...rest } = v;
+    const finance = areas.includes('money');
     return {
       ...rest,
+      ...(finance && { holder, account, ifsc, upi, qr, payMobile, withdrawals }),
       status: vendorStatus(v),
       asksAgain: this.again(v),
-      papers: PAPERS.filter(p => papers[p.id]).map(p => ({ id: p.id, title: p.title, file: papers[p.id] })),
+      papers: PAPERS.filter(p => areas.includes('vendors') && papers[p.id]).map(p => ({ id: p.id, title: p.title, file: papers[p.id] })),
       missing: papersFor([...v.kinds, ...v.askedKinds]).filter(p => !papers[p.id]).map(p => p.title),
       items,
-      money,
+      money: finance ? money : null,
       bookings: bookings.map(b => ({
         number: b.number, id: codeOf(b.number), title: b.title, status: statusOf(b), total: b.total, createdAt: b.createdAt,
       })),
     };
   }
 
-  async decide(id: string, { decision, reason, commission, updatedAt }: VendorDecisionDto) {
+  async decide(id: string, { decision, reason, specialRate, updatedAt }: VendorDecisionDto, areas: readonly Area[]) {
     await this.prisma.$transaction(async tx => {
       await lockVendor(tx, id);
       const v = await tx.vendor.findUnique({ where: { id } });
@@ -95,7 +101,7 @@ export class AdminVendorsService {
         await tx.vendor.update({
           where: { id },
           data: {
-            active: true, checked: true, rejected: null, commission, askedKinds: [],
+            active: true, checked: true, rejected: null, specialRate, askedKinds: [],
             kinds: v.askedKinds.length ? v.askedKinds : v.kinds,
             approvedAt: v.approvedAt ?? new Date(),
           },
@@ -119,11 +125,12 @@ export class AdminVendorsService {
       });
       return tell(tx, id, `Your account is ${decision === 'reject' ? 'refused' : 'suspended'}: ${reason}`);
     });
-    return this.one(id);
+    return this.one(id, areas);
   }
-  async setCommission(id: string, commission: number) {
-    await this.prisma.vendor.updateMany({ where: { id }, data: { commission } });
-    return this.one(id);
+  /** For new bookings. */
+  async setCommission(id: string, specialRate: number | null, areas: readonly Area[]) {
+    await this.prisma.vendor.updateMany({ where: { id }, data: { specialRate } });
+    return this.one(id, areas);
   }
 
   private again(v: { active: boolean; submittedAt: Date | null; checked: boolean; askedKinds: string[] }) {
@@ -191,11 +198,24 @@ export class AdminVendorsService {
 
   /** Products and machines become a row of the catalog, with the same id. */
   private async publish(
-    tx: Tx, { id, kind, data, vendorId, vendor }: Prisma.VendorItemGetPayload<{ include: { vendor: true } }>, km?: number,
+    tx: Tx, { id, kind, baseId, data, vendorId, vendor }: Prisma.VendorItemGetPayload<{ include: { vendor: true } }>, km?: number,
   ) {
-    if (kind === 'order') {
+    // A category the vendor has thought of is made with the percent of the settings.
+    const category = async (name: string) => (await needCategory(tx, kind, name)).name;
+    if (kind === 'service' && !baseId) {
+      const d = data as unknown as ServiceItemDto;
+      const row = {
+        name: d.name, group: await category(d.group), price: d.price, unit: d.unit, about: d.about, includes: d.includes, photo: d.photo,
+      };
+      const last = await tx.service.aggregate({ _max: { position: true } });
+      await tx.service.upsert({
+        where: { id },
+        update: row,
+        create: { ...row, id, vendorId, position: (last._max.position ?? 0) + 10 },
+      });
+    } else if (kind === 'order') {
       const { stock, name, note, group, price, mrp, about, photo } = data as unknown as ProductItemDto;
-      const row = { name, note, group, price, mrp, about, photo };
+      const row = { name, note, group: await category(group), price, mrp, about, photo };
       const last = await tx.product.aggregate({ _max: { position: true } });
       await tx.product.upsert({
         where: { id },
@@ -206,7 +226,7 @@ export class AdminVendorsService {
     } else if (kind === 'rental') {
       const d = data as unknown as MachineItemDto;
       const row = {
-        name: d.name, group: d.group, photo: d.photo, rateHour: d.rateHour, rateDay: d.rateDay, rateWeek: d.rateWeek,
+        name: d.name, group: await category(d.group), photo: d.photo, rateHour: d.rateHour, rateDay: d.rateDay, rateWeek: d.rateWeek,
         rateMonth: d.rateMonth, minHours: d.minHours, driver: d.driver, delivery: d.delivery, deposit: d.deposit,
         specs: d.specs, owner: vendor.name, checked: true, km,
       };
@@ -222,20 +242,36 @@ export class AdminVendorsService {
   /* ---------- Payouts ---------- */
 
   async withdrawals({ state, page }: DecidedDto) {
-    const where = state ? { status: state } : {};
+    const where = state === 'open' ? { status: { in: OPEN } } : state ? { status: state } : {};
     const [total, rows, waiting, vendors] = await Promise.all([
       this.prisma.withdrawal.count({ where }),
       this.prisma.withdrawal.findMany({
         where, orderBy: { id: 'desc' }, skip: page * PAGE, take: PAGE, include: { vendor: short, payment: true },
       }),
-      this.prisma.withdrawal.aggregate({ where: { status: 'pending' }, _sum: { amount: true }, _count: true }),
+      this.prisma.withdrawal.aggregate({ where: { status: { in: OPEN } }, _sum: { amount: true }, _count: true }),
       vendorMoney(this.prisma),
     ]);
     return { total, rows, waiting: { count: waiting._count, amount: waiting._sum.amount ?? 0 }, vendors };
   }
 
+  /** It is right and will be paid; the money is still to be sent. */
+  async approveWithdrawal(id: number) {
+    await this.prisma.$transaction(async tx => {
+      const { count } = await tx.withdrawal.updateMany({ where: { id, status: 'pending' }, data: { status: 'approved' } });
+      const w = await tx.withdrawal.findUnique({ where: { id } });
+      if (!w) {
+        throw new NotFoundException('This request was not found');
+      }
+      if (!count) {
+        throw new ConflictException('This request was already answered');
+      }
+      await tell(tx, w.vendorId, `Payout of ${rupees(w.amount)} is approved. The money is on its way`);
+    });
+    return { ok: true };
+  }
+
   /** Writes down that the money was sent; it moves none itself. */
-  async decideWithdrawal(id: number, { pay, method, reference, reason }: WithdrawalDecisionDto, by: string) {
+  async decideWithdrawal(id: number, { pay: sent, method, reference, reason }: WithdrawalDecisionDto, by: string) {
     await this.prisma.$transaction(async tx => {
       const found = await tx.withdrawal.findUnique({ where: { id } });
       if (!found) {
@@ -243,11 +279,11 @@ export class AdminVendorsService {
       }
       await lockVendor(tx, found.vendorId);
       const w = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
-      if (w.status !== 'pending') {
+      if (!OPEN.includes(w.status)) {
         throw new ConflictException('This request was already answered');
       }
       const answered = { where: { id }, data: { decidedAt: new Date() } };
-      if (!pay) {
+      if (!sent) {
         if (!reason) {
           throw new BadRequestException('Write the reason. The vendor sees it');
         }
@@ -257,15 +293,15 @@ export class AdminVendorsService {
       if (!method || !reference) {
         throw new BadRequestException('Enter how it was paid and the transaction number');
       }
-      const [{ due }] = await vendorMoney(tx, w.vendorId);
-      if (w.amount > due) {
-        throw new BadRequestException(`Only ${rupees(Math.max(0, due))} is left to pay to this vendor`);
+      const [{ wallet }] = await vendorMoney(tx, w.vendorId);
+      if (w.amount > wallet) {
+        throw new BadRequestException(`Only ${rupees(Math.max(0, wallet))} is left in the wallet of this vendor`);
       }
-      const payment = await tx.payment.create({
-        data: { kind: 'payout', amount: w.amount, method, note: reference, by, vendorId: w.vendorId },
+      const payment = await pay(tx, {
+        kind: 'payout', amount: w.amount, method, note: reference, by, vendorId: w.vendorId,
       });
       await tx.withdrawal.update({ ...answered, data: { ...answered.data, status: 'paid', paymentId: payment.id } });
-      return tell(tx, w.vendorId, `${rupees(w.amount)} was sent to your bank account. Number: ${reference}`);
+      return tell(tx, w.vendorId, `${rupees(w.amount)} was sent to you by ${method}. Number: ${reference}`);
     });
     return { ok: true };
   }
@@ -275,10 +311,10 @@ export class AdminVendorsService {
     await this.prisma.$transaction(async tx => {
       await lockVendor(tx, vendorId);
       const [money] = await vendorMoney(tx, vendorId);
-      if (!money || amount > -money.due) {
+      if (!money || amount > money.owed) {
         throw new BadRequestException('This is more than the vendor owes');
       }
-      await tx.payment.create({ data: { kind: 'payin', amount, method, note, by, vendorId } });
+      await pay(tx, { kind: 'payin', amount, method, note, by, vendorId });
       await tell(tx, vendorId, `The office received ${rupees(amount)} from you`);
     });
     return { ok: true };

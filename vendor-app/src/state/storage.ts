@@ -8,6 +8,13 @@ const storage = createAsyncStorage('agrodwar-vendor');
 /** Raise the number when the shape changes in a breaking way. */
 const KEY = 'login.v1';
 
+/** What answers of older versions did not have; the real ones are loaded at once. */
+const since = {
+  payTo: { holder: '', account: '', ifsc: '', mobile: '', upi: '', qr: '' },
+  specialRate: null, categories: [], maxOwed: 0, ledger: [],
+  money: { wallet: 0, owed: 0, blocked: false },
+};
+
 /** Never throws: with nothing saved, or unreadable data, the app starts at the login. */
 export async function load(): Promise<Saved | null> {
   try {
@@ -15,7 +22,11 @@ export async function load(): Promise<Saved | null> {
     await storage.removeItem('state.v1');
     const text = await storage.getItem(KEY);
     const saved = text ? JSON.parse(text) : null;
-    return typeof saved?.token === 'string' && saved.state?.profile ? saved : null;
+    if (typeof saved?.token !== 'string' || !saved.state?.profile) {
+      return null;
+    }
+    const { state } = saved;
+    return { ...saved, state: { ...since, ...state, money: { ...since.money, ...state.money } } };
   } catch (error) {
     console.warn('Could not read the saved data', error);
     return null;

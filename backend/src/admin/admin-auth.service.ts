@@ -7,9 +7,11 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { PrismaService } from '../prisma.service.js';
 import { hashPassword, isPassword } from './password.js';
+import { type Area, areasOf, NEEDS } from './roles.js';
 
 export const COOKIE = 'agrodwar_admin';
 export const SESSION_LIFE = 12 * 3600 * 1000;
@@ -33,8 +35,8 @@ export class AdminAuthService {
       throw new HttpException('Too many wrong tries. Please wait 15 minutes', 429);
     }
     const right = await isPassword(password, admin?.passwordHash ?? (await nobody));
-    if (!admin || !right) {
-      if (admin) {
+    if (!admin?.active || !right) {
+      if (admin && !right) {
         const { wrongTries } = await this.prisma.admin.update({
           where: { id: admin.id },
           data: { wrongTries: { increment: 1 } },
@@ -63,15 +65,16 @@ export class AdminAuthService {
         },
       }),
     ]);
-    return { token, email: admin.email };
+    await this.prisma.auditLog.create({ data: { by: admin.email, role: admin.role, action: 'Logged in', target: '', body: {} } });
+    return { token, email: admin.email, role: admin.role, areas: areasOf(admin.role) };
   }
 
   async find(token: string) {
     const session = await this.prisma.adminSession.findFirst({
-      where: { tokenHash: hashToken(token), expiresAt: { gt: new Date() } },
-      select: { admin: { select: { email: true } } },
+      where: { tokenHash: hashToken(token), expiresAt: { gt: new Date() }, admin: { active: true } },
+      select: { admin: { select: { email: true, role: true } } },
     });
-    return session?.admin ?? null;
+    return session && { ...session.admin, areas: areasOf(session.admin.role) };
   }
 
   async logOut(token: string) {
@@ -79,11 +82,19 @@ export class AdminAuthService {
   }
 }
 
-export type AdminRequest = Request & { admin?: { email: string } };
+export type AdminRequest = Request & { admin?: { email: string; role: string; areas: readonly Area[] } };
+export function allow(request: AdminRequest, ...areas: Area[]) {
+  if (!areas.some(area => request.admin!.areas.includes(area))) {
+    throw new ForbiddenException('Your role may not do this. Ask the super admin');
+  }
+}
 
 @Injectable()
 export class AdminGuard implements CanActivate {
-  constructor(private readonly auth: AdminAuthService) {}
+  constructor(
+    private readonly auth: AdminAuthService,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<AdminRequest>();
@@ -98,6 +109,10 @@ export class AdminGuard implements CanActivate {
       throw new UnauthorizedException('Please log in again');
     }
     request.admin = admin;
+    const needs = this.reflector.get<Area[] | undefined>(NEEDS, context.getHandler()) ?? ['admins'];
+    if (needs.length) {
+      allow(request, ...needs);
+    }
     return true;
   }
 }

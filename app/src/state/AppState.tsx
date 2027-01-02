@@ -41,6 +41,7 @@ type AppState = {
   startPayment: (id: string) => Promise<PaymentOrder | undefined>;
   /** Asks how the payment went; true when nothing is left to pay. */
   checkPayment: (id: string) => Promise<boolean>;
+  payCash: (id: string) => Promise<void>;
   answerQuote: (id: string, answer: QuoteAnswer) => Promise<void>;
   review: (id: string, rating: number, text: string) => Promise<void>;
   /** Asks the server for news about bookings and requests. Stays silent without internet. */
@@ -276,6 +277,12 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
     },
     [act],
   );
+  const payCash = useCallback(
+    async (id: string) => {
+      await act(login => api.payCash(login, id));
+    },
+    [act],
+  );
   const answerQuote = useCallback(
     async (id: string, answer: QuoteAnswer) => {
       await act(login => api.answerQuote(login, id, answer));
@@ -336,6 +343,7 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
       cancelBooking,
       startPayment,
       checkPayment,
+      payCash,
       answerQuote,
       review,
       refresh,
@@ -348,7 +356,7 @@ export function AppStateProvider({ saved, onLoginEnded, children }: Props) {
     [
       name, kind, mobile, addresses, usedAddress, cart, wishlist, bookings, requests, seen,
       logIn, saveProfile, addAddress, lookUp, selectAddress, removeAddress, setQuantity, addToCart, clearCart, toggleWish,
-      book, cancelBooking, startPayment, checkPayment, answerQuote, review, refresh, sendRequest, logOut, product,
+      book, cancelBooking, startPayment, checkPayment, payCash, answerQuote, review, refresh, sendRequest, logOut, product,
     ],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;

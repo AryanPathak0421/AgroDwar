@@ -1,43 +1,39 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Dialog } from '../components/Dialog';
-import { api } from '../api';
-import { Line } from '../components/parts';
+import { api, paperSource, PayTo } from '../api';
+import { askPhoto, Line } from '../components/parts';
 import PrimaryButton from '../components/PrimaryButton';
 import { Card, EmptyState, Facts, Field, IconTile, LinkRow, Note, Screen, SectionTitle, Segmented, Tag } from '../components/ui';
 import { categoryOf } from '../data/catalog';
 import { dateLabel, digits, rupees } from '../data/format';
 import { useVendor } from '../state/AppState';
-import { entriesOf, Entry, reportOf, withdrawError } from '../state/logic';
+import { payToError, placeOf, reportOf, withdrawError } from '../state/logic';
 import { colors, fonts } from '../theme';
 
-const filters: Record<string, (e: Entry) => boolean> = {
-  All: () => true,
-  Earnings: e => e.type === 'earning',
-  Payouts: e => e.type === 'payout',
-};
+const ASKED = {
+  pending: { label: 'Requested', tone: 'gold' },
+  approved: { label: 'Approved', tone: 'green' },
+  paid: { label: 'Paid', tone: 'green' },
+  rejected: { label: 'Refused', tone: 'red' },
+} as const;
+const signed = (n: number) => `${n > 0 ? '+' : ''}${rupees(n)}`;
 
 export function WalletScreen() {
-  const { state, run, busy } = useVendor();
-  const { money, profile } = state;
-  const [amount, setAmount] = useState('');
-  const [filter, setFilter] = useState('All');
-  const list = entriesOf(state).filter(filters[filter]);
-  const withdraw = async () => {
-    const error = withdrawError(state, Number(amount));
-    if (error) {
-      Dialog.alert('Please check', error);
-    } else if (await run(api.withdraw(Number(amount)))) {
-      setAmount('');
-    }
-  };
+  const navigation = useNavigation<any>();
+  const { state } = useVendor();
+  const { money } = state;
+  const [side, setSide] = useState('Wallet');
+  const wallet = side === 'Wallet';
+  const list = state.ledger.filter(e => (wallet ? e.wallet : e.owed) !== 0);
+  const asked = state.withdrawals.filter(w => w.status !== 'paid').slice(0, 5);
   return (
     <Screen title="Wallet" back={false}>
       <Card style={s.balance}>
-        <Text style={s.balanceLabel}>{money.balance < 0 ? 'You owe the office' : 'Balance'}</Text>
-        <Text style={s.balanceValue}>{rupees(Math.abs(money.balance))}</Text>
-        {profile.account !== '' && <Text style={s.balanceLabel}>Bank account ending {profile.account.slice(-4)}</Text>}
+        <Text style={s.balanceLabel}>In your wallet</Text>
+        <Text style={s.balanceValue}>{rupees(money.wallet)}</Text>
+        <Text style={s.balanceLabel}>The office pays this to you</Text>
       </Card>
       <View style={s.gap}>
         <Facts
@@ -45,35 +41,114 @@ export function WalletScreen() {
             ['You can withdraw now', rupees(money.available)],
             ...(money.waiting > 0 ? [['Customers have not paid yet', rupees(money.waiting)] as [string, string]] : []),
             ...(money.requested > 0 ? [['Payout requested', rupees(money.requested)] as [string, string]] : []),
+            ...(money.owed > 0 ? [['Commission you owe', rupees(money.owed)] as [string, string]] : []),
           ]}
         />
       </View>
-      {money.balance < 0 && <Note text="This is the commission of jobs that were paid to you in cash. It is taken from your next earnings." />}
-      <Card style={s.gap}>
-        <Field label="Amount (₹)" placeholder={String(state.minWithdrawal)} keyboardType="number-pad" maxLength={7} value={amount} onChangeText={v => setAmount(digits(v))} />
-        <PrimaryButton label="Withdraw" style={s.gap} disabled={busy} onPress={withdraw} />
-      </Card>
-      <Note text="The office sends the money to your bank account after it has checked your request." />
+      {money.owed > 0 && (
+        <Note
+          text={
+            money.blocked
+              ? `Commission of cash jobs. More than ${rupees(state.maxOwed)} is open, so pay it to the office before you withdraw.`
+              : 'Commission of jobs that were paid to you in cash. Pay it to the office, or the office takes it from your wallet.'
+          }
+        />
+      )}
+      <PrimaryButton label="Withdraw" style={s.gap} disabled={money.available <= 0} onPress={() => navigation.navigate('Withdraw')} />
+
+      {asked.length > 0 && (
+        <>
+          <SectionTitle icon="bank" tone="blue" title="Payout requests" />
+          <Card>
+            {asked.map(w => (
+              <Line
+                key={w.id}
+                title={w.status === 'rejected' ? `Refused: ${w.reason}` : `To ${placeOf(w)}`}
+                text={dateLabel(w.at)}
+                end={
+                  <View style={s.end}>
+                    <Text style={[s.amount, w.status === 'rejected' && s.refused]}>{rupees(w.amount)}</Text>
+                    <Tag {...ASKED[w.status]} />
+                  </View>
+                }
+              />
+            ))}
+          </Card>
+        </>
+      )}
 
       <SectionTitle icon="receipt" tone="purple" title="Transactions" />
-      <Segmented options={Object.keys(filters)} value={filter} onChange={setFilter} />
+      <Segmented options={['Wallet', 'Commission owed']} value={side} onChange={setSide} />
       <Card style={s.gap}>
         {list.length === 0 && <Text style={s.text}>Nothing here yet.</Text>}
-        {list.map(e => (
-          <View key={e.key}>
+        {list.map(e => {
+          const amount = wallet ? e.wallet : e.owed;
+          return (
             <Line
-              title={e.label}
+              key={e.id}
+              title={[e.text, e.bookingId].filter(Boolean).join(', ')}
               text={dateLabel(e.at)}
               end={
                 <View style={s.end}>
-                  <Text style={[s.amount, e.amount > 0 && s.plus, e.tag === 'Refused' && s.refused]}>{e.amount > 0 ? '+' : ''}{rupees(e.amount)}</Text>
-                  {e.tag && <Tag label={e.tag} tone={e.tag === 'Refused' ? 'red' : 'gold'} />}
+                  <Text style={[s.amount, wallet && amount > 0 && s.plus]}>{signed(amount)}</Text>
+                  <Text style={s.after}>{rupees(wallet ? e.walletAfter : e.owedAfter)} left</Text>
                 </View>
               }
             />
-          </View>
-        ))}
+          );
+        })}
       </Card>
+    </Screen>
+  );
+}
+
+/** The amount, and where it should go: a bank account, a UPI ID or both. */
+export function WithdrawScreen() {
+  const navigation = useNavigation<any>();
+  const { state, token, run, busy, sendPhoto } = useVendor();
+  const [amount, setAmount] = useState('');
+  const [to, setTo] = useState(state.payTo);
+  /** The QR code as chosen now, until the server has saved it. */
+  const [chosen, setChosen] = useState('');
+  const set = (change: Partial<PayTo>) => setTo(old => ({ ...old, ...change }));
+  const pickQr = async (uri: string) => {
+    const qr = await sendPhoto(uri, true);
+    if (qr) {
+      setChosen(uri);
+      set({ qr });
+    }
+  };
+  const send = async () => {
+    const error = withdrawError(state, Number(amount)) || payToError(to);
+    if (error) {
+      Dialog.alert('Please check', error);
+    } else if (await run(api.withdraw(Number(amount), to))) {
+      navigation.goBack();
+    }
+  };
+  return (
+    <Screen title="Withdraw" footer={<PrimaryButton label="Ask for the payout" disabled={busy} onPress={send} />}>
+      <Card>
+        <Field label="Amount (₹)" placeholder={String(state.minWithdrawal)} keyboardType="number-pad" maxLength={7} value={amount} onChangeText={v => setAmount(digits(v))} />
+      </Card>
+      <Note text={`From ${rupees(state.minWithdrawal)} to ${rupees(state.money.available)}.`} />
+      <SectionTitle icon="account" tone="blue" title="Who gets it" />
+      <Card>
+        <Field label="Account holder name" placeholder="As in the passbook" value={to.holder} onChangeText={holder => set({ holder })} />
+        <Field label="Mobile number" placeholder="10 digits" keyboardType="number-pad" maxLength={10} value={to.mobile} onChangeText={v => set({ mobile: digits(v) })} />
+      </Card>
+      <SectionTitle icon="bank" tone="purple" title="Bank account" />
+      <Card>
+        <Field label="Account number" placeholder="9 to 18 digits" keyboardType="number-pad" maxLength={18} value={to.account} onChangeText={v => set({ account: digits(v) })} />
+        <Field label="IFSC" placeholder="ABCD0123456" autoCapitalize="characters" maxLength={11} value={to.ifsc} onChangeText={v => set({ ifsc: v.trim().toUpperCase() })} />
+      </Card>
+      <SectionTitle icon="rupee" tone="green" title="UPI" />
+      <Card>
+        <Field label="UPI ID" placeholder="name@bank" autoCapitalize="none" autoCorrect={false} maxLength={90} value={to.upi} onChangeText={v => set({ upi: v.trim() })} />
+        {to.qr !== '' && <Image source={chosen ? { uri: chosen } : paperSource(token, to.qr)} style={s.qr} resizeMode="contain" />}
+        <PrimaryButton variant="outline" icon="image" label={to.qr ? 'Change QR code' : 'Add QR code'} style={s.gap} disabled={busy} onPress={() => askPhoto(pickQr)} />
+      </Card>
+      <Note text="Fill the bank account, the UPI ID or both. The office checks it and sends the money. Only the office can see this." />
     </Screen>
   );
 }
@@ -154,6 +229,8 @@ const s = StyleSheet.create({
   text: { fontFamily: fonts.regular, fontSize: 13.5, lineHeight: 20, color: colors.muted },
   end: { alignItems: 'flex-end', gap: 3 },
   amount: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 21, color: colors.text },
+  after: { fontFamily: fonts.regular, fontSize: 11.5, lineHeight: 17, color: colors.muted },
+  qr: { marginTop: 14, alignSelf: 'center', width: 180, height: 180 },
   plus: { color: colors.accent },
   refused: { textDecorationLine: 'line-through', color: colors.muted },
 });

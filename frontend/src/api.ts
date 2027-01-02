@@ -32,9 +32,9 @@ export type Dashboard = {
   subscriptions: { active: number; ending: number };
   vendorItems: number;
   payouts: number;
-  /** In the last 30 days. */
-  received: number;
-  refunded: number;
+  /** In the last 30 days. Null: this admin does not work with money. */
+  received: number | null;
+  refunded: number | null;
 };
 export type Trends = {
   days: { day: string; bookings: number; received: number; refunded: number }[];
@@ -104,7 +104,17 @@ export type Booking = {
   quote: { version: number; status: string; bill: Line[]; note: string; message?: string } | null;
   rating: number | null;
   review: string | null;
-  events: { id: number; text: string; own: boolean; at: string }[];
+  /** What commission is taken of. `commission` is null for bookings of the office itself. */
+  lines: { id: number; name: string; category: string; quantity: number; amount: number; rate: number; commission: number | null }[];
+  split: { price: number; vendor: number; platform: number } | null;
+  settledAt: string | null;
+  discount: number;
+  commission: number;
+  specialRate: number | null;
+  /** Through Razorpay. */
+  refunds: { id: number; amount: number; status: 'started' | 'pending' | 'done' | 'failed'; reason: string; problem: string | null; by: string; createdAt: string }[];
+  refundable: number;
+  events: { id: number; text: string; own: boolean; office: boolean; at: string }[];
   payments: Payment[];
   received: number;
   refunded: number;
@@ -117,17 +127,21 @@ export type MachineUse = Record<string, {
   now: { number: number; id: string; customer: string | null } | null;
 }>;
 export type VendorMoney = Short & {
-  jobs: number; earned: number; paid: number; cash: number;
-  /** Below zero: the vendor owes commission of cash bookings. */
-  due: number;
-  /** Of `due`: not paid by customers yet. */
+  jobs: number; earned: number; paid: number;
+  /** What the office owes the vendor; and, apart from it, the commission of cash jobs the vendor owes. */
+  wallet: number; owed: number;
+  /** Of finished jobs that customers have not paid. */
   waiting: number;
   requested: number;
+  /** In the wallet and not asked for. */
+  free: number;
+  /** Owes more than is allowed, so no payout can be asked for. */
+  blocked: boolean;
 };
 export type VendorStatus = 'review' | 'approved' | 'suspended' | 'rejected' | 'registering';
 type VendorShort = { id: string; name: string; mobile: string; city: string };
 export type VendorRow = VendorShort & {
-  ownerName: string; kinds: string[]; commission: number; online: boolean; status: VendorStatus;
+  ownerName: string; kinds: string[]; specialRate: number | null; online: boolean; status: VendorStatus;
   /** Approved, and has sent other papers or wants to take more. */
   asksAgain: boolean;
   items: number; bookings: number; submittedAt: string | null;
@@ -143,16 +157,19 @@ export type VendorItem = {
 };
 export type Vendor = Omit<VendorRow, 'items' | 'bookings'> & {
   askedKinds: string[]; address: string; pin: string; radius: number; days: string[]; opens: string; closes: string;
-  holder: string; account: string; ifsc: string; gst: string; note: string; rejected: string | null; updatedAt: string;
+  /** Left out for admins who do not work with money. */
+  holder?: string; account?: string; ifsc?: string; upi?: string; qr?: string; payMobile?: string; gst: string; note: string; rejected: string | null; updatedAt: string;
   papers: { id: string; title: string; file: string }[];
   missing: string[];
   items: VendorItem[];
-  money: VendorMoney | undefined;
+  money: VendorMoney | null;
   bookings: { number: number; id: string; title: string; status: string; total: number; createdAt: string }[];
 };
 export type Withdrawal = {
-  id: number; amount: number; status: 'pending' | 'paid' | 'rejected'; reason: string | null; holder: string;
-  account: string; ifsc: string; createdAt: string; decidedAt: string | null; vendor: VendorShort; payment: Payment | null;
+  id: number; amount: number; status: 'pending' | 'approved' | 'paid' | 'rejected'; reason: string | null; holder: string;
+  account: string; ifsc: string; mobile: string; upi: string; qr: string;
+  /** Goes somewhere else than the payout before. */
+  changed: boolean; createdAt: string; decidedAt: string | null; vendor: VendorShort; payment: Payment | null;
 };
 export type Money = Page<
   Payment & { bookingId: string | null; vendor: Short | null; booking: { title: string; user: Person } | null }
@@ -206,7 +223,39 @@ export type Broadcast = {
 };
 export type Settings = {
   deliveryFee: number; freeFrom: number; crops: string[]; vendorCommission: number; minWithdrawal: number;
+  maxOwed: number;
 };
+export type Area =
+  | 'bookings.see' | 'bookings' | 'customers' | 'requests' | 'broadcasts' | 'catalog' | 'vendors.see' | 'vendors' | 'money'
+  | 'settings' | 'admins';
+export type Role = 'super' | 'finance' | 'catalog' | 'support';
+export type Me = { email: string; role: Role; areas: Area[] };
+export type Category = {
+  id: number; kind: BookingKind; name: string; commission: number; active: boolean;
+  /** In the app now; null: this kind has one category for everything. */
+  items: number | null;
+  changes: { id: number; from: number; to: number; by: string; at: string }[];
+};
+type Sums = { bank: number; held: number; wallet: number; owed: number; income: number };
+export type EntryType = 'received' | 'refund' | 'sale' | 'payout' | 'payin' | 'offset' | 'subscription';
+export type Entry = Sums & {
+  id: number; type: EntryType; text: string; vendor: Short | null; bookingId: string | null; by: string; at: string;
+};
+export type Ledger = Page<Entry> & { shown: Sums; balance: Sums; matches: boolean };
+export type FinanceReport = {
+  bookings: number; sales: number; commission: number; coupons: number; share: number; own: number; income: number;
+  received: number; refunded: number; paidOut: number; payins: number; subscriptions: number;
+  methods: { method: string; count: number; amount: number }[];
+  categories: { kind: BookingKind; name: string; bookings: number; sales: number; commission: number; own: number }[];
+  vendors: { id: string; name: string; bookings: number; sales: number; commission: number; share: number }[];
+  now: {
+    wallets: number; owed: number; withdrawals: { count: number; amount: number };
+    owing: { id: string; name: string; owed: number; wallet: number; blocked: boolean }[];
+  };
+};
+export type Admin = { id: string; email: string; role: Role; active: boolean; createdAt: string };
+export type Team = { admins: Admin[]; roles: { role: Role; areas: Area[] }[] };
+export type Act = { id: number; by: string; role: string; action: string; target: string; body: Record<string, unknown>; at: string };
 
 export class ApiError extends Error {
   readonly status: number;
@@ -247,9 +296,9 @@ const ask = (values: Record<string, string | number>) =>
   `?${new URLSearchParams(Object.entries(values).map(([key, value]) => [key, String(value)]))}`;
 
 export const api = {
-  me: () => request<{ email: string }>('GET', '/me'),
+  me: () => request<Me>('GET', '/me'),
   logIn: (email: string, password: string) =>
-    request<{ email: string }>('POST', '/login', { email, password }),
+    request<Me>('POST', '/login', { email, password }),
   logOut: () => request<void>('POST', '/logout'),
   dashboard: () => request<Dashboard>('GET', '/dashboard'),
   trends: (days: number) => request<Trends>('GET', '/trends' + ask({ days })),
@@ -279,8 +328,22 @@ export const api = {
     request<Page<VendorRow> & { waiting: number }>('GET', '/vendors' + ask({ state, q, page })),
   vendor: (id: string) => request<Vendor>('GET', `/vendors/${id}`),
   decideVendor: (id: string, body: object) => request<Vendor>('POST', `/vendors/${id}/decision`, body),
-  setCommission: (id: string, commission: number) =>
-    request<Vendor>('PUT', `/vendors/${id}/commission`, { commission }),
+  /** Null: the percents of the categories. */
+  setCommission: (id: string, specialRate: number | null) =>
+    request<Vendor>('PUT', `/vendors/${id}/commission`, { specialRate }),
+  offset: (id: string, amount: number) => request<unknown>('POST', `/vendors/${id}/offset`, { amount }),
+  refund: (number: number, amount: number, reason: string) =>
+    request<Booking>('POST', `/bookings/${number}/refund`, { amount, reason }),
+  categories: () => request<Category[]>('GET', '/categories'),
+  addCategory: (body: object) => request<Category[]>('POST', '/categories', body),
+  changeCategory: (id: number, body: object) => request<Category[]>('PUT', `/categories/${id}`, body),
+  ledger: (filter: Record<string, string>, page: number) => request<Ledger>('GET', '/ledger' + ask({ ...filter, page })),
+  financeReport: (from: string, to: string) => request<FinanceReport>('GET', '/finance-report' + ask({ from, to })),
+  team: () => request<Team>('GET', '/team'),
+  addAdmin: (body: object) => request<Team>('POST', '/team', body),
+  changeAdmin: (id: string, body: object) => request<Team>('PUT', `/team/${id}`, body),
+  audit: (q: string, page: number) => request<Page<Act>>('GET', '/audit' + ask({ q, page })),
+  approveWithdrawal: (id: number) => request<unknown>('POST', `/withdrawals/${id}/approve`),
   vendorItems: (state: string, page: number) =>
     request<Page<VendorItem & { vendor: VendorShort }>>('GET', '/vendor-items' + ask({ state, page })),
   decideItem: (id: string, body: object) => request<unknown>('POST', `/vendor-items/${id}/decision`, body),

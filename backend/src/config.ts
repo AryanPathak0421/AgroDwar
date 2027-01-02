@@ -59,6 +59,8 @@ export const config = {
       ? {
           id: razorpayId,
           secret: razorpaySecret,
+          /** Null: Razorpay cannot tell by itself, so open payments are only looked up every minute. */
+          webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || null,
           url: process.env.RAZORPAY_URL ?? 'https://api.razorpay.com/v1',
         }
       : null,

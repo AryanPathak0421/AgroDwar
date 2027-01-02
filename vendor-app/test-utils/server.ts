@@ -11,14 +11,19 @@ const empty: VendorState = {
     ownerName: '', name: '', kinds: [], address: '', city: '', pin: '', radius: 10, days: [], opens: '', closes: '',
     papers: {}, holder: '', account: '', ifsc: '', gst: '',
   },
-  askedKinds: [], checking: false, online: false, commission: 10, minWithdrawal: 500,
+  askedKinds: [], checking: false, online: false, minWithdrawal: 500, maxOwed: 2000, specialRate: null,
+  payTo: { holder: 'Test Vendor', account: '123456789012', ifsc: 'ABCD0123456', mobile: '9000000000', upi: '', qr: '' },
+  categories: [
+    { kind: 'service', name: 'Garden care', commission: 10 }, { kind: 'service', name: 'Design', commission: 20 },
+    { kind: 'order', name: 'Plants', commission: 15 }, { kind: 'rental', name: 'Tractors', commission: 12 },
+  ],
   choices: {
     service: [{ id: 'lawn', name: 'Lawn mowing', group: 'Garden care', price: 799, unit: 'per visit', about: '' }],
     drone: [{ id: 'pest', name: 'Pesticide', group: 'Drone spraying', price: 450, unit: 'per acre', about: '' }],
   },
   items: [], jobs: [],
-  money: { balance: 0, available: 0, waiting: 0, requested: 0, earned: 0, paid: 0 },
-  finished: [], payments: [], withdrawals: [], notices: [], unseen: 0,
+  money: { wallet: 0, owed: 0, blocked: false, available: 0, waiting: 0, requested: 0, earned: 0, paid: 0 },
+  finished: [], ledger: [], withdrawals: [], notices: [], unseen: 0,
 };
 export const approved = (part: Partial<VendorState> = {}): VendorState => ({
   ...empty,
@@ -34,7 +39,8 @@ export const approved = (part: Partial<VendorState> = {}): VendorState => ({
 export const job = (part: Partial<Job>): Job => ({
   id: 'AD1001', kind: 'service', title: 'Lawn mowing', when: 'Tomorrow', customer: null, mobile: null, address: 'Indore - 452001',
   payment: 'UPI', details: [], bill: [{ label: 'Lawn mowing', amount: 1000 }], total: 1000, deposit: 0, step: 0, cancelled: false,
-  createdAt: 0, toCollect: 0, needsCode: false, photos: [], visits: [], visitsTotal: null, quote: null, earned: null, ...part,
+  createdAt: 0, toCollect: 0, needsCode: false, photos: [], visits: [], visitsTotal: null, quote: null, earned: null,
+  share: null, couponByOffice: 0, ...part,
 });
 export const item = (part: Partial<Item>): Item => ({
   id: 'x1', kind: 'service', baseId: 'lawn', data: { price: 900 }, live: null, status: 'pending', reason: null,

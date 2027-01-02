@@ -100,6 +100,7 @@ export function fakeServer() {
       const total = b.bill.reduce((sum, l) => sum + l.amount, 0);
       if (server.paidOnline.has(payId)) {
         b.paid = total;
+        b.awaitingPayment = undefined;
       }
       const order = { id: `order_${payId}`, key: 'rzp_test_x', amount: total * 100, name: 'Test', mobile: me.mobile };
       return [200, checking || b.paid ? activity : { ...activity, order }];
@@ -116,6 +117,8 @@ export function fakeServer() {
       const b = activity.bookings.find(x => x.id === what)!;
       if (action === 'cancel') {
         b.cancelled = true;
+      } else if (action === 'cash') {
+        Object.assign(b, { payment: 'Cash', awaitingPayment: undefined });
       } else if (action === 'review') {
         Object.assign(b, body);
       } else if (body.version !== b.quote?.version) {
@@ -151,6 +154,7 @@ export function fakeServer() {
         details: product ? [[`${product.name} x ${body.items[product.id]}`, '₹']] : [],
         bill: body.total ? [{ label: 'Items', amount: body.total }] : [], createdAt: Date.now(),
         history: [], visits: [], visitsTotal: what === 'amc' ? 2 : undefined, paid: 0, refunded: 0,
+        awaitingPayment: (server.catalog.settings.payOnline && body.payment && body.payment !== 'Cash') || undefined,
         again: what === 'order' ? { route: 'Cart' } : undefined,
       };
       keys.set(body.key, booking.id);

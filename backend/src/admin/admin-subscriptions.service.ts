@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { today } from '../bookings/rules.js';
+import { pay } from '../finance/ledger.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
 import type { CancelDto, MoneyDto, SubscribeDto } from './admin.dto.js';
@@ -101,9 +102,7 @@ export class AdminSubscriptionsService {
       }
       const term = await tx.subscription.create({ data: { vendorId, plan: plan.name, period, price, startsOn, endsOn, by } });
       if (paid) {
-        await tx.payment.create({
-          data: { kind: 'subscription', amount: price, method: paid.method, note: paid.note, by, vendorId, subscriptionId: term.id },
-        });
+        await pay(tx, { kind: 'subscription', amount: price, method: paid.method, note: paid.note, by, vendorId, subscriptionId: term.id });
       }
     });
     return this.all();
@@ -118,9 +117,7 @@ export class AdminSubscriptionsService {
           term.cancelledOn ? 'This subscription was stopped' : `Only ₹${due.toLocaleString('en-IN')} is still to pay`,
         );
       }
-      await tx.payment.create({
-        data: { kind: 'subscription', amount, method, note, by, vendorId: term.vendorId, subscriptionId: id },
-      });
+      await pay(tx, { kind: 'subscription', amount, method, note, by, vendorId: term.vendorId, subscriptionId: id });
     });
     return this.all();
   }

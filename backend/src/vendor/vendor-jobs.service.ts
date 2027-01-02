@@ -8,12 +8,13 @@ import { isOpen, stepsOf, VISITS_RUNNING } from '../bookings/rules.js';
 import { Prisma, type Vendor } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
 import { jobOf, needApproved } from './jobs.js';
+import { pay } from '../finance/ledger.js';
 import { totalOf } from './money.js';
 import type { VendorStepDto } from './vendor.dto.js';
 
 const MAX_SHOWN = 200;
 const MAX_TRIES = 5;
-const shown = { user: true, visits: { orderBy: { id: 'asc' } }, payments: true } as const;
+const shown = { user: true, visits: { orderBy: { id: 'asc' } }, payments: true, lines: { orderBy: { id: 'asc' } } } as const;
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 /** Jobs of one vendor: requests that are free to take, and the vendor's own ones. */
@@ -29,7 +30,7 @@ export class VendorJobsService {
     const [open, mine] = await Promise.all([
       free ? this.prisma.booking.findMany({ where: free, orderBy: { number: 'desc' }, take: 50, include: shown }) : [],
       this.prisma.booking.findMany({
-        where: { vendorId: v.id }, orderBy: { number: 'desc' }, take: MAX_SHOWN, include: shown,
+        where: { vendorId: v.id, awaitingPayment: false }, orderBy: { number: 'desc' }, take: MAX_SHOWN, include: shown,
       }),
     ]);
     return [...open.map(b => jobOf(b, false)), ...mine.map(b => jobOf(b, true))];
@@ -49,7 +50,7 @@ export class VendorJobsService {
     });
     const ids = (kind: string) => items.filter(x => x.kind === kind).map(x => x.baseId!);
     return {
-      vendorId: null, cancelled: false, step: 0, direct: false,
+      vendorId: null, cancelled: false, step: 0, direct: false, awaitingPayment: false,
       NOT: { passedBy: { has: v.id } },
       address: { contains: `, ${v.city} - `, mode: 'insensitive' },
       OR: [
@@ -64,21 +65,19 @@ export class VendorJobsService {
     needApproved(v);
     const free = await this.free(v);
     await this.bookings.locked(number, async (tx, b) => {
-      if (!isOpen(b) || b.step !== 0) {
+      if (!isOpen(b) || b.step !== 0 || b.awaitingPayment) {
         throw new ConflictException('This request is no longer open');
       }
       if (b.vendorId === v.id) {
-        return this.bookings.advance(tx, b);
+        return this.bookings.advance(tx, b, v.name);
       }
       if (!free || !(await tx.booking.findFirst({ where: { AND: [free, { number }] } }))) {
         throw new ConflictException('Another vendor has taken this request');
       }
       const taken = await this.bookings.save(
-        tx, b,
-        { vendor: { connect: { id: v.id } }, vendorName: v.name, commission: v.commission },
-        `${v.name} will take care of this`,
+        tx, b, await this.bookings.terms(tx, number, v), `${v.name} will take care of this`,
       );
-      await this.bookings.advance(tx, taken);
+      await this.bookings.advance(tx, taken, v.name);
     });
   }
 
@@ -90,7 +89,7 @@ export class VendorJobsService {
       if (!mine && (!free || !(await tx.booking.findFirst({ where: { AND: [free, { number }] } })))) {
         throw new NotFoundException('This request was not found');
       }
-      if (!isOpen(b) || b.step !== 0) {
+      if (!isOpen(b) || b.step !== 0 || b.awaitingPayment) {
         throw conflict();
       }
       if (b.direct) {
@@ -102,10 +101,13 @@ export class VendorJobsService {
         where: { number },
         data: {
           passedBy: { push: v.id },
-          ...(mine && {
-            vendorId: null, vendorName: null, commission: 0,
-            events: { create: { text: `${v.name} cannot do it. We are looking for another vendor` } },
-          }),
+          ...(mine && { vendorId: null, vendorName: null, commission: 0, specialRate: null }),
+          events: {
+            create: [
+              { text: `${v.name} cannot do it: ${reason}`, office: true },
+              ...(mine ? [{ text: `${v.name} cannot do it. We are looking for another vendor` }] : []),
+            ],
+          },
         },
       });
     });
@@ -126,9 +128,9 @@ export class VendorJobsService {
           const change = await this.bookings.addCharge(tx, b, {
             reason: 'Damage', amount: damage.amount, note: damage.text, from: 'deposit',
           });
-          return this.bookings.advance(tx, { ...b, ...change });
+          return this.bookings.advance(tx, { ...b, ...change }, v.name);
         }
-        return this.bookings.advance(tx, b);
+        return this.bookings.advance(tx, b, v.name);
       }
 
       // The last step: the customer agrees, and the money is settled.
@@ -156,20 +158,13 @@ export class VendorJobsService {
         throw new BadRequestException(`The office must return the deposit of ${rupees(paid - price)} first. Please call the office`);
       }
       const cash = b.payment === 'Cash' ? price - paid : 0;
-      await this.bookings.advance(tx, b);
+      await this.bookings.advance(tx, b, v.name);
       if (cash > 0) {
-        await this.bookings.save(
-          tx, b,
-          {
-            payments: {
-              create: {
-                kind: 'received', amount: cash, method: 'Cash', note: 'Cash taken by the vendor', by: 'Vendor',
-                vendor: { connect: { id: v.id } },
-              },
-            },
-          },
-          `Payment of ${rupees(cash)} received`,
-        );
+        await this.bookings.save(tx, b, {}, `Payment of ${rupees(cash)} received`);
+        await pay(tx, {
+          kind: 'received', amount: cash, method: 'Cash', note: 'Cash taken by the vendor', by: 'Vendor',
+          vendorId: v.id, bookingNumber: number,
+        });
       }
     }, v.id);
     if (wrong) {

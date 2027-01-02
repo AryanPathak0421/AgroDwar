@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
-import { api, Item, Vendor, VendorRow, VendorStatus } from './api';
+import { api, Item, Me, Vendor, VendorMoney, VendorRow, VendorStatus } from './api';
 import BookingDialog from './BookingDialog';
-import { dateOf, Dialog, MoneyForm, PageProps, Phone, rupees, timeOf, useData, usePages, useSearch, useWork } from './common';
+import { dateOf, Dialog, MoneyForm, PageProps, Phone, rupees, timeOf, useData, useMay, usePages, useSearch, useWork } from './common';
 import ItemForm from './ItemForm';
 import { itemState, OfferDialog, OfferText } from './VendorItems';
 
@@ -24,7 +24,7 @@ function State({ v }: { v: { status: VendorStatus; asksAgain: boolean } }) {
   );
 }
 
-export default function Vendors({ status, onLoggedOut }: { status: string } & PageProps) {
+export default function Vendors({ status, me, onLoggedOut }: { status: string; me: Me } & PageProps) {
   const [state, setState] = useState(status in STATES ? status : '');
   const { text, setText, words } = useSearch();
   const ask = useCallback((page: number) => api.vendors(state, words, page), [state, words]);
@@ -35,7 +35,7 @@ export default function Vendors({ status, onLoggedOut }: { status: string } & Pa
     <main>
       <div className="page-head">
         <h1>Vendors</h1>
-        <button onClick={() => setForm({})}>Add vendor</button>
+        {me.areas.includes('vendors') && <button onClick={() => setForm({})}>Add vendor</button>}
       </div>
       <p className="quiet">Vendors register in the vendor app. Check their papers here and approve them; then they can offer things and get bookings.</p>
       <div className="filters">
@@ -64,7 +64,7 @@ export default function Vendors({ status, onLoggedOut }: { status: string } & Pa
                 <td>{v.name ? <strong>{v.name}</strong> : <span className="quiet">No name yet</span>}<small>{[v.ownerName, v.city, `+91 ${v.mobile}`].filter(Boolean).join(', ')}</small></td>
                 <td data-label="Status"><State v={v} />{v.status === 'approved' && <small>{v.online ? 'Online' : 'Offline'}</small>}</td>
                 <td data-label="Takes">{kindsOf(v.kinds)}</td>
-                <td data-label="Commission" className="number">{v.commission}%</td>
+                <td data-label="Commission" className="number">{v.specialRate === null ? 'By category' : `${v.specialRate}%`}</td>
                 <td data-label="Bookings" className="number">{v.bookings}</td>
                 <td className="edit"><button className="outline" aria-label={`Open ${v.name || v.mobile}`} onClick={() => setOpen(v)}>{v.status === 'review' || v.asksAgain ? 'Check' : 'Open'}</button></td>
               </tr>
@@ -99,6 +99,8 @@ function VendorDialog({ row, onClose, onEdit, onLoggedOut }: {
   const [offer, setOffer] = useState<Vendor['items'][number] | null>(null);
   const [booking, setBooking] = useState<number | null>(null);
   const edit = useWork(onLoggedOut);
+  const may = useMay('vendors');
+  const finance = useMay('money');
   return (
     <Dialog title={row.name || `+91 ${row.mobile}`} onClose={onClose}>
       {error && <p role="alert" className="message bad">{error}</p>}
@@ -114,12 +116,17 @@ function VendorDialog({ row, onClose, onEdit, onLoggedOut }: {
             {v.askedKinds.length > 0 && <><dt>Wants to take</dt><dd><strong>{kindsOf(v.askedKinds)}</strong></dd></>}
             <dt>Address</dt><dd>{[v.address, v.city, v.pin].filter(Boolean).join(', ') || '–'}</dd>
             <dt>Works</dt><dd>{v.days.length ? `${v.days.join(', ')}, ${v.opens} to ${v.closes}, within ${v.radius} km` : '–'}</dd>
-            <dt>Bank account</dt><dd>{v.account ? <>{v.holder}<br />{v.account}, {v.ifsc}</> : '–'}</dd>
+            {finance && (
+              <>
+                <dt>Bank account</dt><dd>{v.account ? <>{v.holder}<br />{v.account}, {v.ifsc}</> : '–'}</dd>
+                <dt>UPI ID</dt><dd>{v.upi || '–'}</dd>
+              </>
+            )}
             <dt>GST number</dt><dd>{v.gst || 'None'}</dd>
             {v.submittedAt && <><dt>Sent</dt><dd>{timeOf(v.submittedAt)}</dd></>}
             {v.note && <><dt>Note</dt><dd className="words">{v.note}</dd></>}
           </dl>
-          <button
+          {may && <button
             className="outline" disabled={edit.busy}
             onClick={() => edit.run(async () => {
               const item = (await api.list('vendors')).find(x => x.id === v.id);
@@ -129,10 +136,10 @@ function VendorDialog({ row, onClose, onEdit, onLoggedOut }: {
             })}
           >
             Edit name, city or note
-          </button>
+          </button>}
           {edit.error && <p role="alert" className="error">{edit.error}</p>}
 
-          <section>
+          {may && <section>
             <h3>Papers</h3>
             {v.papers.length === 0 && <p className="quiet">None sent in the app.</p>}
             <div className="papers">
@@ -143,9 +150,10 @@ function VendorDialog({ row, onClose, onEdit, onLoggedOut }: {
               ))}
             </div>
             {v.papers.length > 0 && v.missing.length > 0 && <p className="notice">Missing: {v.missing.join(', ')}</p>}
-          </section>
+          </section>}
 
-          <Decision key={v.updatedAt} v={v} onDone={reload} onLoggedOut={onLoggedOut} />
+          {finance && <Special key={`rate ${v.updatedAt}`} v={v} onDone={reload} onLoggedOut={onLoggedOut} />}
+          {may && <Decision key={v.updatedAt} v={v} onDone={reload} onLoggedOut={onLoggedOut} />}
 
           <section>
             <h3>Offers</h3>
@@ -153,7 +161,7 @@ function VendorDialog({ row, onClose, onEdit, onLoggedOut }: {
               <ul className="log">
                 {v.items.map(x => (
                   <li key={x.id}>
-                    <button className="link" onClick={() => setOffer(x)}>{x.name}</button>{' '}
+                    {may ? <button className="link" onClick={() => setOffer(x)}>{x.name}</button> : x.name}{' '}
                     <span className={`state ${itemState[x.status].color}`}>{itemState[x.status].label}</span>
                     <small><OfferText item={x} /></small>
                   </li>
@@ -162,10 +170,10 @@ function VendorDialog({ row, onClose, onEdit, onLoggedOut }: {
             )}
           </section>
 
-          <section>
+          {finance && <section>
             <h3>Money</h3>
             {v.money ? <MoneyPart v={v} money={v.money} onDone={reload} onLoggedOut={onLoggedOut} /> : <p className="quiet">No finished booking yet.</p>}
-          </section>
+          </section>}
 
           <section>
             <h3>Latest bookings</h3>
@@ -190,46 +198,56 @@ function VendorDialog({ row, onClose, onEdit, onLoggedOut }: {
   );
 }
 
-/** Approve, refuse or suspend; and the commission. */
+/** One percent for this vendor in place of those of the categories. */
+function Special({ v, onDone, onLoggedOut }: { v: Vendor; onDone: () => void } & PageProps) {
+  const [rate, setRate] = useState(v.specialRate === null ? '' : String(v.specialRate));
+  const { busy, error, run } = useWork(onLoggedOut);
+  return (
+    <section>
+      <h3>Commission</h3>
+      <p>{v.specialRate === null ? <>By category, as set in <a href="#categories">Categories</a>.</> : <><strong>{v.specialRate}%</strong> of everything, agreed with this vendor.</>}</p>
+      <details>
+        <summary>{v.specialRate === null ? 'Agree on another percent' : 'Change it'}</summary>
+        <form
+          className="stack"
+          onSubmit={event => {
+            event.preventDefault();
+            run(async () => {
+              await api.setCommission(v.id, rate === '' ? null : Number(rate));
+              onDone();
+            });
+          }}
+        >
+          <label>
+            Special commission in percent
+            <input
+              type="number" min={0} max={100} step={1} data-typed={v.specialRate ?? ''} value={rate}
+              onChange={e => setRate(e.target.value)} onWheel={e => e.currentTarget.blur()}
+            />
+            <small>Empty: the percents of the categories. Counts for new bookings.</small>
+          </label>
+          <button disabled={busy}>Save commission</button>
+        </form>
+        {error && <p role="alert" className="error">{error}</p>}
+      </details>
+    </section>
+  );
+}
+
+/** Approve, refuse or suspend. */
 function Decision({ v, onDone, onLoggedOut }: { v: Vendor; onDone: () => void } & PageProps) {
-  const [commission, setCommission] = useState(String(v.commission));
   const [reason, setReason] = useState('');
   const { busy, error, run } = useWork(onLoggedOut);
   const waits = v.status !== 'approved' || v.asksAgain;
   const decide = (decision: string) =>
     run(async () => {
-      await api.decideVendor(v.id, {
-        decision, reason, updatedAt: v.updatedAt, ...(decision === 'approve' && { commission: Number(commission) }),
-      });
+      await api.decideVendor(v.id, { decision, reason, updatedAt: v.updatedAt });
       onDone();
     }, problem => problem.status === 409 && onDone());
   return (
     <section>
-      <h3>{waits ? 'Your decision' : 'Commission and approval'}</h3>
-      <form
-        className="stack"
-        onSubmit={event => {
-          event.preventDefault();
-          if (waits) {
-            decide('approve');
-          } else {
-            run(async () => {
-              await api.setCommission(v.id, Number(commission));
-              onDone();
-            });
-          }
-        }}
-      >
-        <label>
-          Commission in percent
-          <input
-            type="number" min={0} max={100} step={1} required data-typed={v.commission} value={commission}
-            onChange={e => setCommission(e.target.value)} onWheel={e => e.currentTarget.blur()}
-          />
-          <small>Agro Total keeps this part of each bill. Counts for new bookings.</small>
-        </label>
-        <button disabled={busy}>{!waits ? 'Save commission' : v.status === 'approved' ? 'Approve changes' : 'Approve vendor'}</button>
-      </form>
+      <h3>{waits ? 'Your decision' : 'Approval'}</h3>
+      {waits && <button disabled={busy} onClick={() => decide('approve')}>{v.status === 'approved' ? 'Approve changes' : 'Approve vendor'}</button>}
       <form
         className="stack"
         onSubmit={event => {
@@ -260,22 +278,60 @@ function MoneyPart({ v, money, onDone, onLoggedOut }: {
     <>
       <dl className="bill">
         <dt>Earned after commission, {money.jobs} finished</dt><dd>{rupees(money.earned)}</dd>
-        <dt>Cash taken from customers</dt><dd>{rupees(money.cash)}</dd>
         <dt>Paid to the vendor</dt><dd>{rupees(money.paid)}</dd>
-        <dt><strong>{money.due < 0 ? 'The vendor owes' : 'Still to pay'}</strong></dt><dd><strong>{rupees(Math.abs(money.due))}</strong></dd>
-        {money.waiting > 0 && <><dt>Of this, not paid by customers yet</dt><dd>{rupees(money.waiting)}</dd></>}
-        {money.requested > 0 && <><dt>Asked for in <a href="#payouts">Payouts</a></dt><dd>{rupees(money.requested)}</dd></>}
+        <dt><strong>In the wallet</strong></dt><dd><strong>{rupees(money.wallet)}</strong></dd>
+        {money.requested > 0 && <><dt>Of this asked for in <a href="#payouts">Payouts</a></dt><dd>{rupees(money.requested)}</dd></>}
+        {money.waiting > 0 && <><dt>Comes when customers have paid</dt><dd>{rupees(money.waiting)}</dd></>}
+        <dt><strong>Commission the vendor owes</strong></dt><dd><strong>{rupees(money.owed)}</strong></dd>
       </dl>
-      {money.due < 0 && (
+      {money.blocked && <p className="notice">More than allowed is owed, so the vendor cannot ask for a payout.</p>}
+      <p><a href={`#ledger/${v.id}`}>Open the statement</a></p>
+      {money.owed > 0 && <Settle vendor={money} onDone={onDone} onLoggedOut={onLoggedOut} />}
+    </>
+  );
+}
+
+/** Commission of cash jobs: paid in, or taken out of the wallet. */
+export function Settle({ vendor: v, onDone, onLoggedOut }: { vendor: VendorMoney; onDone: () => void } & PageProps) {
+  const most = Math.min(v.owed, v.free);
+  const [amount, setAmount] = useState(String(most));
+  const { busy, error, run } = useWork(onLoggedOut);
+  return (
+    <>
+      <details>
+        <summary>The vendor has paid commission</summary>
+        <MoneyForm
+          key={v.owed} label="Save" amount={v.owed} onLoggedOut={onLoggedOut}
+          onSave={async body => {
+            await api.payin(v.id, body);
+            onDone();
+          }}
+        />
+      </details>
+      {most > 0 && (
         <details>
-          <summary>Record money from the vendor</summary>
-          <MoneyForm
-            key={money.due} label="Save" amount={-money.due} onLoggedOut={onLoggedOut}
-            onSave={async body => {
-              await api.payin(v.id, body);
-              onDone();
+          <summary>Take commission out of the wallet</summary>
+          <form
+            className="stack"
+            onSubmit={event => {
+              event.preventDefault();
+              run(async () => {
+                await api.offset(v.id, Number(amount));
+                onDone();
+              });
             }}
-          />
+          >
+            <label>
+              Amount (₹)
+              <input
+                type="number" min={1} max={most} step={1} required data-typed={most} value={amount}
+                onChange={e => setAmount(e.target.value)} onWheel={e => e.currentTarget.blur()}
+              />
+              <small>Up to {rupees(most)}. The vendor is told.</small>
+            </label>
+            {error && <p role="alert" className="error">{error}</p>}
+            <button disabled={busy}>Take it</button>
+          </form>
         </details>
       )}
     </>

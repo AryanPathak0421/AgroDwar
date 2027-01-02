@@ -15,6 +15,8 @@ export const vendorKind = (kind: string) => (kind === 'amc' || kind === 'b2b' ? 
 
 export const METHODS = ['UPI', 'Card', 'Net banking', 'Cash'] as const;
 export const TOPICS = ['question', 'problem', 'return', 'extend'] as const;
+/** More rent, so commission is taken of it. The others only make good what the vendor lost. */
+export const MORE_RENT: readonly string[] = ['Extra time', 'Late return'];
 /** Why a rental costs more than was agreed. */
 export const CHARGES = ['Extra time', 'Late return', 'Damage', 'Fuel', 'Cleaning', 'Other'] as const;
 export const DEPOSIT = 'Refundable deposit';
@@ -34,11 +36,12 @@ export type Quote = {
   note: string;
   message?: string;
 };
-type State = { kind: string; step: number; cancelled: boolean };
+type State = { kind: string; step: number; cancelled: boolean; awaitingPayment?: boolean };
 export const stepsOf = (kind: string) => STEPS[kind as Kind];
 export const isDone = (b: State) => !b.cancelled && b.step >= stepsOf(b.kind).length - 1;
 export const isOpen = (b: State) => !b.cancelled && !isDone(b);
-export const statusOf = (b: State) => (b.cancelled ? 'Cancelled' : stepsOf(b.kind)[b.step]);
+export const statusOf = (b: State) =>
+  b.cancelled ? 'Cancelled' : b.awaitingPayment ? 'Waiting for payment' : stepsOf(b.kind)[b.step];
 export const codeOf = (number: number) => `AD${number}`;
 export const sumOf = (lines: Line[]) => lines.reduce((sum, line) => sum + line.amount, 0);
 

@@ -31,6 +31,8 @@ export type CatalogData = {
   services: {
     id: string; name: string; group: string; price: number; unit: string; about: string;
     includes: string[]; photo: string | null; home: number | null;
+    /** The only vendor who does it; missing for a service of Agro Total. */
+    seller?: { id: string; name: string };
   }[];
   products: {
     id: string; name: string; note: string; group: string; price: number; mrp: number;
@@ -189,6 +191,8 @@ export const api = {
     request<Activity & { order?: PaymentOrder }>('POST', `/bookings/${id}/pay`, token),
   checkPayment: (token: string, id: string) =>
     request<Activity>('POST', `/bookings/${id}/pay/check`, token),
+  /** For a booking that waits for an online payment. */
+  payCash: (token: string, id: string) => request<Activity>('POST', `/bookings/${id}/cash`, token),
   answerQuote: (token: string, id: string, answer: QuoteAnswer) =>
     request<Activity>('POST', `/bookings/${id}/quote`, token, answer),
   review: (token: string, id: string, rating: number, review: string) =>

@@ -219,7 +219,7 @@ test('an order is placed, followed, delivered and rated', async () => {
   await press(tree, 'Back');
 
   const b = server.activityOf('9000000000').bookings[0];
-  expect(server.sent[0]).toMatchObject({ kind: 'order', items: { snake: 2 }, total: 898, payment: 'UPI' });
+  expect(server.sent[0]).toMatchObject({ kind: 'order', items: { snake: 2 }, total: 898, payment: 'Cash' });
   server.move(b);
   server.move(b);
   expect(has(tree, 'Cancel order')).toBe(true);
@@ -648,7 +648,7 @@ test('online payment opens after booking; only the server says that it is paid',
     prefill: { contact: '+919000000000', method: 'upi' },
   });
   expect(alert).toHaveBeenLastCalledWith('Not paid yet', expect.stringContaining('AD1001'), undefined, expect.anything());
-  expect(has(tree, 'Order placed')).toBe(true);
+  expect(has(tree, 'Almost done')).toBe(true);
 
   // The page says paid, but the server has not seen the money.
   open.mockResolvedValueOnce({ razorpay_payment_id: 'pay_1' });
@@ -663,6 +663,25 @@ test('online payment opens after booking; only the server says that it is paid',
   expect(alert).toHaveBeenCalledTimes(2);
   expect(has(tree, 'Paid')).toBe(true);
   expect(has(tree, 'Pay ₹498 online')).toBe(false);
+  open.mockReset();
+}, 60000);
+
+test('a booking that waits for its payment says so, and can be paid in cash', async () => {
+  jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
+  const open = RazorpayCheckout.open as jest.Mock;
+  server.catalog.settings.payOnline = true;
+  const tree = await openHome();
+  await press(tree, 'Add Snake Plant');
+  await press(tree, 'Cart, 1 items');
+  await press(tree, 'Checkout');
+  await addAddress(tree);
+  open.mockRejectedValueOnce({ code: 0 });
+  await press(tree, 'Place order, ₹498');
+  expect(has(tree, 'Almost done')).toBe(true);
+  await press(tree, 'Pay cash instead');
+  expect(server.calls).toContain('POST /bookings/AD1001/cash');
+  expect(has(tree, 'Order placed')).toBe(true);
+  expect(has(tree, 'Pay cash instead')).toBe(false);
   open.mockReset();
 }, 60000);
 
@@ -816,6 +835,22 @@ describe('the lower part of Home', () => {
     expect(has(tree, 'Yes, until the vendor is on the way')).toBe(true);
   }, 30000);
 });
+
+test('a service of one vendor is booked without choosing a vendor', async () => {
+  const [first, second] = server.catalog.services;
+  second.seller = { id: 'v1', name: 'Own Work' };
+  const tree = await openHome();
+  await press(tree, 'Book Service');
+  await press(tree, first.name);
+  await press(tree, 'Book now');
+  expect(has(tree, 'Choose a vendor')).toBe(true);
+  await press(tree, 'Back');
+  await press(tree, 'Back');
+  await press(tree, second.name);
+  await press(tree, 'Book now');
+  expect(has(tree, 'Service address')).toBe(true);
+  expect(has(tree, 'Choose a vendor')).toBe(false);
+}, 60000);
 
 test('the cart stops a second seller before the checkout', async () => {
   const [first, second] = server.catalog.products;

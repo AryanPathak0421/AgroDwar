@@ -10,7 +10,7 @@ import { UPLOADS } from './photos.js';
 import { pipe } from './validation.js';
 
 export async function createApp(logger?: LogLevel[]) {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger, abortOnError: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger, abortOnError: false, rawBody: true });
   // nginx on the same computer passes on the visitor's address; the request limits count by it.
   app.set('trust proxy', 'loopback');
   app.use(helmet());

@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { codeOf, isDone, type Line } from '../bookings/rules.js';
 import type { Prisma, Vendor } from '../generated/prisma/client.js';
-import { share, totalOf } from './money.js';
+import { shared, totalOf } from './money.js';
 
 /** Only an approved vendor can offer things and take jobs. */
 export function needApproved(v: Vendor) {
@@ -12,10 +12,11 @@ export function needApproved(v: Vendor) {
 
 /** A booking as the vendor app shows it. Without the completion code: only the customer has that. */
 export function jobOf(
-  b: Prisma.BookingGetPayload<{ include: { user: true; visits: true; payments: true } }>, mine: boolean,
+  b: Prisma.BookingGetPayload<{ include: { user: true; visits: true; payments: true; lines: true } }>, mine: boolean,
 ) {
   const paid = totalOf(b.payments, 'received') - totalOf(b.payments, 'refund');
   const finished = isDone(b);
+  const { commission, vendor } = shared(b);
   return {
     id: codeOf(b.number),
     kind: b.kind,
@@ -40,6 +41,10 @@ export function jobOf(
     visits: b.visits.map(x => ({ at: x.at.getTime(), text: x.text })),
     visitsTotal: b.visitsTotal,
     quote: b.quote as { status: string; note: string; message?: string } | null,
-    earned: finished ? { commission: b.total - b.deposit - share(b), net: share(b) } : null,
+    earned: finished ? { commission, net: vendor } : null,
+    /** What the vendor will get, before it is finished. */
+    share: mine && !b.cancelled ? vendor : null,
+    /** The coupon is paid by the office, so it does not lower the share. */
+    couponByOffice: b.discount,
   };
 }

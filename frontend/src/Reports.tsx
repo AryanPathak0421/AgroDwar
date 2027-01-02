@@ -3,10 +3,10 @@ import { api, Report } from './api';
 import { KIND, PageProps, rupees, useData } from './common';
 
 /** Days are days in India, such as 2027-01-31. */
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const pad = (n: number) => String(n).padStart(2, '0');
 /** First and last day of a month; 0 is this month, -1 the one before. */
-function month(back: number) {
+export function month(back: number) {
   const [year, now] = today().split('-').map(Number);
   const first = new Date(Date.UTC(year, now - 1 + back, 1));
   const last = new Date(Date.UTC(year, now + back, 0));
@@ -28,6 +28,9 @@ function download({ rows }: Report, name: string) {
       x.id, day.format(new Date(x.createdAt)), KIND[x.kind], x.title, x.customer, x.mobile, x.vendor, x.status, x.total, x.deposit, x.received, x.refunded,
     ]),
   ];
+  saveFile(lines, name);
+}
+export function saveFile(lines: unknown[][], name: string) {
   // The first character makes Excel read it as UTF-8.
   const file = new Blob(['\ufeff' + lines.map(line => line.map(cell).join(',')).join('\r\n')], { type: 'text/csv' });
   const link = document.createElement('a');
@@ -48,7 +51,7 @@ export default function Reports({ onLoggedOut }: PageProps) {
   return (
     <main>
       <div className="page-head">
-        <h1>Reports</h1>
+        <h1>Booking report</h1>
         <button disabled={!report?.rows.length} onClick={() => download(report!, `agro-total-${from}-to-${to}.csv`)}>Download for Excel</button>
       </div>
       <div className="filters">
@@ -64,7 +67,7 @@ export default function Reports({ onLoggedOut }: PageProps) {
             {[
               ['Bookings', sum('count').toLocaleString('en-IN'), `${sum('cancelled')} cancelled`],
               ['Value', rupees(sum('value')), 'Without cancelled ones and deposits'],
-              ['Commission', rupees(sum('commission')), 'From finished bookings with a vendor'],
+              ['Commission', rupees(sum('commission')), 'Finished and paid in this period'],
               ['Received', rupees(report.received), `${rupees(report.refunded)} returned, ${rupees(report.paidOut)} to vendors`],
               ['Subscriptions', rupees(report.subscriptions), 'Received from vendors'],
             ].map(([title, n, note]) => (

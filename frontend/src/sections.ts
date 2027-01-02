@@ -1,9 +1,13 @@
+import type { Area } from './api';
+
 export type Section = {
   /** Also its address: #products */
   id: string;
   title: string;
   /** Lines of a 24 x 24 icon. */
   icon: string;
+  /** Which admins have it; without: everyone. */
+  area?: Area;
 };
 
 export const groups: { title?: string; sections: Section[] }[] = [
@@ -15,6 +19,7 @@ export const groups: { title?: string; sections: Section[] }[] = [
       { id: 'services', title: 'Services', icon: 'M12 21v-9M12 12C12 7 8 5 4 5c0 5 3 7 8 7M12 15c0-4 3-6 8-6 0 4-3 6-8 6' },
       { id: 'machines', title: 'Machines', icon: 'M7 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM11 17h5M5 12V5h7l2 6h5v5' },
       { id: 'plans', title: 'AMC plans', icon: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4M9 15l2 2 4-4' },
+      { id: 'categories', title: 'Categories', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7' },
       { id: 'sprays', title: 'Drone rates', icon: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11zM9 14a3 3 0 0 0 3 3' },
     ],
   },
@@ -48,7 +53,9 @@ export const groups: { title?: string; sections: Section[] }[] = [
       { id: 'subscriptions', title: 'Subscriptions', icon: 'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5M12 8v4l3 2' },
       { id: 'vendorplans', title: 'Vendor plans', icon: 'M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01' },
       { id: 'coupons', title: 'Coupons', icon: 'M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM14 7v2M14 11v2M14 15v2' },
-      { id: 'reports', title: 'Reports', icon: 'M5 20v-7M12 20V5M19 20v-10M3 20h18' },
+      { id: 'ledger', title: 'Ledger', icon: 'M5 3h14v18H5zM9 3v18M12 8h4M12 12h4M12 16h4' },
+      { id: 'finance', title: 'Finance report', icon: 'M12 21a9 9 0 1 1 9-9h-9zM15 3.5A9 9 0 0 1 20.5 9H15z' },
+      { id: 'reports', title: 'Booking report', icon: 'M5 20v-7M12 20V5M19 20v-10M3 20h18' },
     ],
   },
   {
@@ -62,6 +69,31 @@ export const groups: { title?: string; sections: Section[] }[] = [
       { id: 'settings', title: 'Settings', icon: 'M4 7h9M17 7h3M15 5v4M4 12h3M11 12h9M9 10v4M4 17h9M17 17h3M15 15v4' },
     ],
   },
+  {
+    title: 'Office',
+    sections: [
+      { id: 'team', title: 'Admins and roles', icon: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3.5 2.5-5.5 6-5.5s6 2 6 5.5M16 4.5a3.5 3.5 0 0 1 0 6.5M18 15c2 .8 3 2.5 3 5' },
+      { id: 'activity', title: 'Activity', icon: 'M3 12h4l3-8 4 16 3-8h4' },
+    ],
+  },
 ];
+
+const AREAS: Partial<Record<Area, string[]>> = {
+  catalog: ['products', 'services', 'machines', 'plans', 'sprays', 'coupons', 'banners', 'faqs'],
+  'bookings.see': ['bookings', 'orders', 'rentals', 'drones'],
+  'vendors.see': ['vendors'],
+  vendors: ['approvals'],
+  money: ['payouts', 'payments', 'subscriptions', 'vendorplans', 'categories', 'ledger', 'finance', 'reports'],
+  customers: ['customers'],
+  broadcasts: ['broadcast'],
+  requests: ['reviews', 'support'],
+  settings: ['settings'],
+  admins: ['team', 'activity'],
+};
+for (const [area, ids] of Object.entries(AREAS) as [Area, string[]][]) {
+  groups.flatMap(group => group.sections).filter(s => ids.includes(s.id)).forEach(s => { s.area = area; });
+}
+export const mayOpen = (s: Section, areas: Area[]) =>
+  !s.area || areas.includes(s.area) || (s.id === 'categories' && areas.includes('catalog'));
 
 export const sections = groups.flatMap(group => group.sections);

@@ -20,7 +20,9 @@ export class CatalogService {
         Object.fromEntries(Object.entries(item).filter(([key]) => !Object.hasOwn(hidden, key))));
     const [services, products, machines, plans, sprays, coupons, vendors, banners, faqs, notices, settings, ownServices, ownSprays] =
       await Promise.all([
-        db.service.findMany({ ...inOrder, omit: hidden }),
+        db.service.findMany({
+          ...inOrder, where: { active: true, vendorId: null }, omit: { ...hidden, vendorId: true, available: true },
+        }),
         db.product.findMany({
           where: { active: true, OR: [{ vendorId: null }, { vendor: { active: true } }] },
           orderBy: inOrder.orderBy,
@@ -59,7 +61,13 @@ export class CatalogService {
       ]);
     return {
       // Own rates of vendors come after the admin's, as services of their own.
-      services: [...services, ...withOwn(ownServices)],
+      services: [
+        ...services,
+        // Booked with this vendor only, so the app offers no other one.
+        ...withOwn(ownServices).map((item, i) => ({
+          ...item, seller: { id: ownServices[i].vendor.id, name: ownServices[i].vendor.name },
+        })),
+      ],
       products: products.map(({ vendor, vendorId, ...product }) =>
         vendor
           ? {

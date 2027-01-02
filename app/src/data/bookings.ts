@@ -21,6 +21,8 @@ export type Booking = {
   itemId?: string;
   vendor?: string;
   payment?: string;
+  /** The vendor gets it once it is paid online. */
+  awaitingPayment?: boolean;
   details: Fact[];
   bill: PriceLine[];
   /** Index into STEPS[kind]. */
@@ -68,7 +70,8 @@ export const totalOf = (b: Booking) => sumOf(b.bill);
 export const isDone = (b: Booking) => !b.cancelled && b.step >= STEPS[b.kind].length - 1;
 export const isActive = (b: Booking) => !b.cancelled && !isDone(b);
 export const canCancel = (b: Booking) => !b.cancelled && b.step < 2;
-export const statusText = (b: Booking) => (b.cancelled ? 'Cancelled' : STEPS[b.kind][b.step]);
+export const statusText = (b: Booking) => 
+  b.cancelled ? 'Cancelled' : b.awaitingPayment ? 'Waiting for payment' : STEPS[b.kind][b.step];
 export const waitsForAnswer = (b: Booking) =>
   isActive(b) && b.kind === 'b2b' && b.step === QUOTED && b.quote?.status === 'sent';
 

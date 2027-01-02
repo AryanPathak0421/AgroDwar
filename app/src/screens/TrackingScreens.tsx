@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Dialog } from '../components/Dialog';
 import { BookingSummary, StatusTrack } from '../components/booking';
 import BillButton from '../components/BillButton';
-import { BillCard, PaymentPicker } from '../components/forms';
+import { BillCard, PaymentPicker, usePayMethod } from '../components/forms';
 import Icon from '../components/Icon';
 import PayButton from '../components/PayButton';
 import PrimaryButton from '../components/PrimaryButton';
@@ -36,7 +36,9 @@ export function DoneScreen({ navigation, route }: Props<'Done'>) {
   }
   const canPay = !!settings.payOnline && dueOf(b) > 0;
   const order = b.kind === 'order';
-  const title = order
+  const title = b.awaitingPayment
+    ? 'Almost done'
+    : order
     ? 'Order placed'
     : b.kind === 'b2b'
     ? 'Enquiry sent'
@@ -73,7 +75,7 @@ export function DoneScreen({ navigation, route }: Props<'Done'>) {
             </View>
           </View>
           <Text style={s.doneTitle}>{title}</Text>
-          <Text style={s.doneNext}>Next: {STEPS[b.kind][1].toLowerCase()}</Text>
+          <Text style={s.doneNext}>Next: {b.awaitingPayment ? 'your payment' : STEPS[b.kind][1].toLowerCase()}</Text>
         </View>
         <View style={s.doneBody}>
           <View style={s.doneCard}>
@@ -224,7 +226,7 @@ function Quotation({ booking: b }: PartProps) {
   const { answerQuote } = useApp();
   const { busy, run } = useAction();
   const [mode, setMode] = useState<'read' | 'change' | 'decline'>('read');
-  const [method, setMethod] = useState('UPI');
+  const [method, setMethod] = usePayMethod();
   const [message, setMessage] = useState('');
   const quote = b.quote!;
   const askedChange = quote.status === 'change';

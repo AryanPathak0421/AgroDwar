@@ -2,6 +2,9 @@ import {
   BadRequestException, ConflictException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import type { Booking, Prisma } from '../generated/prisma/client.js';
+import { config } from '../config.js';
+import { needCategory, SINGLE } from '../finance/categories.js';
+import { percentOf } from '../finance/split.js';
 import { PrismaService } from '../prisma.service.js';
 import { check } from '../validation.js';
 import { serviceOffers, sprayOffers } from '../vendor/offers.js';
@@ -25,7 +28,9 @@ type Draft = {
   /** Part of the bill that a coupon does not lower. */
   noCoupon?: number;
   deposit?: number;
-  vendor?: { id?: string; name: string; commission?: number };
+  vendor?: { id?: string; name: string; specialRate?: number | null };
+  /** What commission is taken of. */
+  parts: { itemId?: string; name: string; group: string; quantity?: number; amount: number }[];
   /** The price is of this vendor. */
   direct?: boolean;
   items?: Record<string, number>;
@@ -38,8 +43,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 export const numberOf = (id: string) => (/^AD\d{1,9}$/.test(id) ? Number(id.slice(2)) : -1);
 /** Why the office or the vendor ended it; customers know what they did themselves. */
-const whyCancelled = (events: { text: string; own: boolean }[]) =>
-  events.findLast(e => !e.own && /^Cancelled: | cannot do it: /.test(e.text))?.text;
+const whyCancelled = (events: { text: string; own: boolean; office: boolean }[]) =>
+  events.findLast(e => !e.own && !e.office && /^Cancelled: | cannot do it: /.test(e.text))?.text;
 const gone = (what: string) => new ConflictException(`${what} is not available right now`);
 
 @Injectable()
@@ -77,13 +82,14 @@ export class BookingsService {
         itemId: b.itemId ?? undefined,
         vendor: b.vendorName ?? undefined,
         payment: b.payment ?? undefined,
+        awaitingPayment: b.awaitingPayment || undefined,
         details: b.details,
         bill: b.bill,
         step: b.step,
         cancelled: b.cancelled,
         cancelReason: b.cancelled ? whyCancelled(b.events) : undefined,
         createdAt: b.createdAt.getTime(),
-        history: b.events.filter(e => !e.own).map(e => ({ at: e.at.getTime(), text: e.text })),
+        history: b.events.filter(e => !e.own && !e.office).map(e => ({ at: e.at.getTime(), text: e.text })),
         again: b.again ?? undefined,
         items: b.items ?? undefined,
         visits: b.visits.map(v => ({ at: v.at.getTime(), text: v.text })),
@@ -128,15 +134,27 @@ export class BookingsService {
       const draft = await this.draft(tx, kind, dto as never);
       const coupon = 'coupon' in dto && dto.coupon ? dto.coupon.toUpperCase() : null;
       const bill = [...draft.lines];
+      let discount = 0;
       if (coupon) {
         const base = sumOf(bill) - (draft.noCoupon ?? 0);
-        bill.push({ label: `Coupon ${coupon}`, amount: -(await this.discount(tx, userId, kind, coupon, base)) });
+        discount = await this.discount(tx, userId, kind, coupon, base);
+        bill.push({ label: `Coupon ${coupon}`, amount: -discount });
       }
       const total = sumOf(bill);
       if ('total' in dto && dto.total !== total) {
         throw new ConflictException(`The price has changed to ${rupees(total)}. Please check and try again`);
       }
-      const { lines: _, noCoupon: __, vendor, ...rest } = draft;
+      const { lines: _, noCoupon: __, vendor, parts, ...rest } = draft;
+      // The percent of today stays with this booking, whatever is changed later.
+      const lines: Prisma.BookingLineCreateWithoutBookingInput[] = [];
+      for (const { group, ...part } of parts) {
+        const category = await needCategory(tx, kind, group);
+        lines.push({ ...part, category: category.name, rate: category.commission });
+      }
+      const specialRate = vendor?.specialRate ?? null;
+      const payment = 'payment' in dto ? dto.payment : null;
+      // Paid online first; the vendor gets it after that.
+      const awaitingPayment = !!config.razorpay && !!payment && payment !== 'Cash' && total > 0;
       const saved = await tx.booking.create({
         data: {
           ...rest,
@@ -147,18 +165,35 @@ export class BookingsService {
           bill,
           total,
           coupon,
-          payment: 'payment' in dto ? dto.payment : null,
+          discount,
+          payment,
+          awaitingPayment,
           vendorId: vendor?.id,
           vendorName: vendor?.name,
-          commission: vendor?.commission,
+          specialRate,
+          commission: vendor?.id ? percentOf(specialRate, lines, 0) : 0,
+          lines: { create: lines },
         },
       });
-      if (vendor?.id) {
+      if (vendor?.id && !awaitingPayment) {
         await tell(tx, vendor.id, `New request: ${saved.title}`, saved.number);
       }
       return saved.number;
     });
     return { id: codeOf(number), ...(await this.activity(userId)) };
+  }
+
+  /** Not paid online after all: cash at the end. */
+  payCash(userId: string, id: string) {
+    return this.change(userId, id, async (tx, b) => {
+      if (!isOpen(b) || !b.awaitingPayment) {
+        throw new ConflictException('This booking has changed. Please look at it again');
+      }
+      await this.save(tx, b, { payment: 'Cash', awaitingPayment: false }, 'Will be paid in cash');
+      if (b.vendorId) {
+        await tell(tx, b.vendorId, `New request: ${b.title}`, b.number);
+      }
+    });
   }
 
   cancel(userId: string, id: string) {
@@ -169,7 +204,9 @@ export class BookingsService {
       await this.save(tx, b, { cancelled: true }, 'Cancelled by the customer');
       await freeMachine(tx, b);
       await returnStock(tx, b);
-      await this.news(tx, b, 'cancelled by the customer');
+      if (!b.awaitingPayment) {
+        await this.news(tx, b, 'cancelled by the customer');
+      }
     });
   }
 
@@ -265,7 +302,7 @@ export class BookingsService {
   private async draft(tx: Tx, kind: Kind, dto: never): Promise<Draft> {
     const makers: Record<Kind, (dto: any) => Promise<Draft>> = {
       service: async (d: ServiceBookingDto) => {
-        const base = await tx.service.findFirst({ where: { id: d.serviceId, active: true } });
+        const base = await tx.service.findFirst({ where: { id: d.serviceId, active: true, vendorId: null } });
         const offer = base ? undefined : (await serviceOffers(tx, d.serviceId))[0];
         const item = base ?? offer?.item;
         if (!item) {
@@ -287,6 +324,7 @@ export class BookingsService {
           vendor,
           direct: !!offer,
           lines: [{ label: `${item.name} (${item.unit})`, amount: item.price }],
+          parts: [{ itemId: item.id, name: item.name, group: item.group, amount: item.price }],
           details: d.note ? [['Your note', d.note]] : [],
           again: { route: 'BookService', params: { id: item.id } },
         };
@@ -306,6 +344,7 @@ export class BookingsService {
           title: `${plan.name} AMC`,
           when: d.when,
           lines: [{ label: `${plan.name} (${d.period})`, amount: price }],
+          parts: [{ itemId: plan.id, name: plan.name, group: SINGLE.amc, amount: price }],
           details: [['Plan', d.period], ['Total visits', String(visitsTotal)]],
           visitsTotal,
           again: { route: 'Amc' },
@@ -359,6 +398,9 @@ export class BookingsService {
           when: 'Delivery in 2 to 4 days',
           lines: [{ label: 'Items', amount: items }, { label: 'Delivery', amount: delivery }],
           noCoupon: delivery,
+          parts: lines.map(({ product, quantity }) => ({
+            itemId: product.id, name: product.name, group: product.group, quantity, amount: product.price * quantity,
+          })),
           details: lines.map(l => [`${l.product.name} x ${l.quantity}`, rupees(l.product.price * l.quantity)]),
           items: d.items,
           again: { route: 'Cart' },
@@ -383,6 +425,8 @@ export class BookingsService {
         if (driver) {
           lines.push({ label: `Operator (${plural(days, 'day')})`, amount: m.driver * days });
         }
+        // Rent and operator; delivery and deposit are not earned.
+        const part = { itemId: m.id, name: m.name, group: m.group, amount: sumOf(lines) };
         if (d.delivery) {
           lines.push({ label: 'Delivery and pickup', amount: m.delivery });
         }
@@ -395,6 +439,7 @@ export class BookingsService {
           direct: !!m.vendor?.active,
           vendor: m.vendor?.active && m.vendor.kinds.includes('rental') ? m.vendor : { name: m.owner },
           lines,
+          parts: [part],
           noCoupon: m.deposit,
           deposit: m.deposit,
           details: [
@@ -420,6 +465,7 @@ export class BookingsService {
           direct: !!offer,
           when: d.when,
           lines: [{ label: spray.name, amount: Math.round(spray.rate * acres) }],
+          parts: [{ itemId: spray.id, name: spray.name, group: SINGLE.drone, amount: Math.round(spray.rate * acres) }],
           details: [['Crop', d.crop], ['Farm area', plural(d.area, d.unit.toLowerCase())]],
           again: { route: 'Drone' },
         };
@@ -428,6 +474,8 @@ export class BookingsService {
         title: `${d.need}, ${d.place}`,
         when: 'Team will contact you',
         lines: [],
+        // The amount comes with the quotation.
+        parts: [{ name: d.need, group: SINGLE.b2b, amount: 0 }],
         details: [['Requirement', d.detail], ['Site visit', d.visit ? 'Yes' : 'No']],
       }),
     };

@@ -6,9 +6,9 @@ import { Dialog } from '../components/Dialog';
 import { api, Item, photoUrl } from '../api';
 import { FormFields, PhotoRow } from '../components/parts';
 import PrimaryButton from '../components/PrimaryButton';
-import { Card, CheckRow, Chips, EmptyState, Facts, Field, IconTile, Note, Screen, SectionTitle, Tag } from '../components/ui';
+import { Card, CheckRow, Chips, EmptyState, Facts, Field, IconTile, LinkRow, Note, Screen, SectionTitle, Tag } from '../components/ui';
 import {
-  categoryOf, choiceOf, dataOf, formError, FORMS, isOwn, nameOf, NOUN, OwnKind, priceText, valuesOf,
+  categoryOf, choiceOf, commissionText, dataOf, formError, formOf, isOwn, nameOf, NOUN, OwnKind, priceText, valuesOf,
 } from '../data/catalog';
 import { digits, rupees } from '../data/format';
 import type { RootStackParamList } from '../navigation/types';
@@ -56,7 +56,7 @@ export function ListingsScreen() {
             icon={option.icon}
             tone={option.tone}
             title={`No ${noun} yet`}
-            text={isOwn(category) ? 'Add what you offer, with a photo and price.' : 'Choose from the list of the office and set your own rate.'}
+            text={category === 'order' || category === 'rental' ? 'Add what you offer, with a photo and price.' : 'Choose from the list of the office and set your own rate.'}
             action={`Add ${noun}`}
             onAction={add}
           />
@@ -106,8 +106,12 @@ export function ListingsScreen() {
 type Props = NativeStackScreenProps<RootStackParamList, 'ListingForm'>;
 
 export function ListingFormScreen(props: Props) {
-  const { category } = props.route.params;
-  return isOwn(category) ? <OwnForm {...props} kind={category} /> : <RateForm {...props} kind={category} />;
+  const { category, id, own } = props.route.params;
+  const old = useVendor().state.items.find(x => x.id === id);
+  if (category === 'drone' || (category === 'service' && !(old ? isOwn(old) : own))) {
+    return <RateForm {...props} kind={category} />;
+  }
+  return <OwnForm {...props} kind={category} />;
 }
 
 /** Saving and deleting are the same for every kind. */
@@ -160,6 +164,14 @@ function RateForm({ kind, ...props }: Props & { kind: 'service' | 'drone' }) {
       {!old && free.length === 0 && (
         <EmptyState icon={categoryOf(kind).icon} tone={categoryOf(kind).tone} title="Nothing more to add" text="You offer everything that is on the list of the office." />
       )}
+      {!old && kind === 'service' && (
+        <Card>
+          <LinkRow
+            icon="plus" tone="green" title="Add a new service" text="Something that is not on this list"
+            onPress={() => props.navigation.replace('ListingForm', { category: 'service', own: true })}
+          />
+        </Card>
+      )}
       {!old && [...new Set(free.map(c => c.group))].map(group => (
         <View key={group}>
           <SectionTitle icon="list" tone="green" title={group} />
@@ -177,7 +189,7 @@ function RateForm({ kind, ...props }: Props & { kind: 'service' | 'drone' }) {
           <Card style={s.gap}>
             <Field label={`Your rate (₹)${choice ? `, ${choice.unit}` : ''}`} placeholder={choice && String(choice.price)} keyboardType="number-pad" maxLength={7} value={price} onChangeText={v => setPrice(digits(v))} />
           </Card>
-          <Note text={`Customers see it after the office approves your rate. ${state.commission}% commission is taken from each job.`} />
+          <Note text={`Customers see it after the office approves your rate. ${commissionText(state, kind, choice?.group)}`} />
         </>
       )}
       {remove}
@@ -188,10 +200,11 @@ function RateForm({ kind, ...props }: Props & { kind: 'service' | 'drone' }) {
 /** A product or machine of the vendor. */
 function OwnForm({ kind, ...props }: Props & { kind: OwnKind }) {
   const { state, old, busy, save, remove, refused } = useItem(props);
-  const [values, setValues] = useState(() => valuesOf(kind, old));
+  const form = formOf(state, kind, old);
+  const [values, setValues] = useState(() => valuesOf(form, old));
   const [photos, setPhotos] = useState(typeof old?.data.photo === 'string' ? [old.data.photo] : []);
   const send = () =>
-    save(formError(kind, values) || (photos.length ? '' : 'Add a photo.'), { ...dataOf(kind, values), photo: photos[0] });
+    save(formError(form, values) || (photos.length ? '' : 'Add a photo.'), { ...dataOf(form, values), photo: photos[0] });
   return (
     <Screen
       title={`${old ? 'Edit' : 'Add'} ${NOUN[kind]}`}
@@ -200,7 +213,7 @@ function OwnForm({ kind, ...props }: Props & { kind: OwnKind }) {
       {refused}
       <SectionTitle icon="image" tone="blue" title="Photo" />
       <PhotoRow photos={photos} max={1} onChange={setPhotos} />
-      {FORMS[kind].map(section => (
+      {form.map(section => (
         <View key={section.title}>
           <SectionTitle icon="pencil" tone="green" title={section.title} />
           <Card>
@@ -209,7 +222,7 @@ function OwnForm({ kind, ...props }: Props & { kind: OwnKind }) {
           {section.note && <Note text={section.note} />}
         </View>
       ))}
-      <Note text={`${old && kind === 'order' ? 'A new stock counts at once. Other changes' : 'Customers see it after the office approves it. Later changes'} are checked too. ${state.commission}% commission is taken from each ${kind === 'order' ? 'order' : 'rental'}.`} />
+      <Note text={`${old && kind === 'order' ? 'A new stock counts at once. Other changes' : 'Customers see it after the office approves it. Later changes'} are checked too. ${commissionText(state, kind, values.group)}`} />
       {remove}
     </Screen>
   );

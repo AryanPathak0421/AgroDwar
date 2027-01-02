@@ -5,8 +5,11 @@ import { AdminAuthService } from './admin/admin-auth.service.js';
 import { AdminBookingsService } from './admin/admin-bookings.service.js';
 import { AdminBroadcastsService } from './admin/admin-broadcasts.service.js';
 import { AdminCatalogService } from './admin/admin-catalog.service.js';
+import { AdminFinanceController } from './admin/admin-finance.controller.js';
+import { AdminFinanceService } from './admin/admin-finance.service.js';
 import { AdminOverviewService } from './admin/admin-overview.service.js';
 import { AdminSubscriptionsService } from './admin/admin-subscriptions.service.js';
+import { AdminTeamService } from './admin/admin-team.service.js';
 import { AdminController, AdminLoginController } from './admin/admin.controller.js';
 import { AdminVendorsController } from './admin/admin-vendors.controller.js';
 import { AdminVendorsService } from './admin/admin-vendors.service.js';
@@ -23,7 +26,7 @@ import { MapsController } from './maps/maps.controller.js';
 import { MapsService } from './maps/maps.service.js';
 import { MeController } from './me/me.controller.js';
 import { MeService } from './me/me.service.js';
-import { PaymentsController } from './payments/payments.controller.js';
+import { PaymentsController, WebhookController } from './payments/payments.controller.js';
 import { PaymentsService } from './payments/payments.service.js';
 import { PrismaService } from './prisma.service.js';
 import { VendorAuthService } from './vendor/vendor-auth.service.js';
@@ -45,10 +48,12 @@ import { VendorService } from './vendor/vendor.service.js';
     MapsController,
     BookingsController,
     PaymentsController,
+    WebhookController,
     CatalogController,
     AdminLoginController,
     AdminController,
     AdminVendorsController,
+    AdminFinanceController,
     VendorLoginController,
     VendorController,
   ],
@@ -68,6 +73,8 @@ import { VendorService } from './vendor/vendor.service.js';
     AdminSubscriptionsService,
     AdminBroadcastsService,
     AdminVendorsService,
+    AdminFinanceService,
+    AdminTeamService,
     VendorAuthService,
     VendorJobsService,
     VendorService,

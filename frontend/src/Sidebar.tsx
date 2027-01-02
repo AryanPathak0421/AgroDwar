@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import Logo from './Logo';
-import { groups, Section } from './sections';
+import type { Me } from './api';
+import { groups, mayOpen, Section } from './sections';
 
 export function Icon({ lines }: { lines: string }) {
   return (
@@ -12,7 +13,7 @@ export function Icon({ lines }: { lines: string }) {
 
 type Props = {
   current: Section;
-  email: string;
+  me: Me;
   problem: string;
   /** Matters on narrow screens only; on wide ones it is always there. */
   open: boolean;
@@ -20,7 +21,7 @@ type Props = {
   onLogOut: () => void;
 };
 
-export default function Sidebar({ current, email, problem, open, onClose, onLogOut }: Props) {
+export default function Sidebar({ current, me, problem, open, onClose, onLogOut }: Props) {
   const side = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!open) {
@@ -38,7 +39,7 @@ export default function Sidebar({ current, email, problem, open, onClose, onLogO
       <aside id="sidebar" ref={side} className={open ? 'open' : ''}>
         <div className="brand"><Logo /> Agro Total</div>
         <nav aria-label="Sections">
-          {groups.map((group, i) => (
+          {groups.map(group => ({ ...group, sections: group.sections.filter(s => mayOpen(s, me.areas)) })).filter(group => group.sections.length).map((group, i) => (
             <div key={i} role="group" aria-label={group.title}>
               {group.title && <h2 aria-hidden="true">{group.title}</h2>}
               {group.sections.map(s => (
@@ -56,7 +57,7 @@ export default function Sidebar({ current, email, problem, open, onClose, onLogO
           ))}
         </nav>
         <div className="who">
-          <span title={email}>{problem || email}</span>
+          <span title={me.email}>{problem || me.email}</span>
           <button className="plain" onClick={onLogOut}>Log out</button>
         </div>
       </aside>
