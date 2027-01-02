@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { config } from '../config.js';
+import { config, TESTER_CODE } from '../config.js';
 import type { OtpCode, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma.service.js';
 import { MeService } from '../me/me.service.js';
@@ -38,7 +38,8 @@ export class AuthService {
   ) {}
 
   async sendOtp(mobile: string) {
-    const code = config.otpTestCode ?? String(randomInt(10_000)).padStart(4, '0');
+    const fixed = config.otpTestCode ?? (config.otpTesters.includes(mobile) ? TESTER_CODE : null);
+    const code = fixed ?? String(randomInt(10_000)).padStart(4, '0');
     const row = await this.prisma.$transaction(async tx => {
       // One request at a time per number, so the limits below cannot be raced.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${mobile}, 0))`;

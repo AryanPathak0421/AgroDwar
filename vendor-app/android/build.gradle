@@ -19,3 +19,12 @@ buildscript {
 }
 
 apply plugin: "com.facebook.react.rootproject"
+
+// This library asks for Android 35, but React Native needs at least 36 to build a release.
+subprojects {
+    if (name == "react-native-image-picker") {
+        plugins.withId("com.android.library") {
+            androidComponents.finalizeDsl { it.compileSdk = rootProject.ext.compileSdkVersion }
+        }
+    }
+}

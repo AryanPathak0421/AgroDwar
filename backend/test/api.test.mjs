@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
@@ -179,6 +180,26 @@ test('on the live server only testers get an OTP until SMS works', () => {
   assert.match(send('9000000082'), /0082: 4821/);
   assert.match(send('9000000083'), /not open yet/);
   assert.doesNotMatch(send('9000000083'), /4821/);
+});
+
+test('on the live server testers get the fixed OTP, others never do', async () => {
+  const script = `const { AuthService } = await import("./dist/auth/auth.service.js");
+    const codes = async mobile => {
+      const seen = new Set();
+      const auth = new AuthService({ $transaction: async () => ({ id: 1 }) }, { sendOtp: async (_, code) => seen.add(code) });
+      for (let i = 0; i < 20; i++) await auth.sendOtp(mobile);
+      return [...seen];
+    };
+    console.log(JSON.stringify([await codes("9000000081"), (await codes("9000000083")).length > 5]));`;
+  // Not the Sync one: while that waits, the server closes the idle connections of this test.
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    env: {
+      ...process.env, NODE_ENV: 'production', OTP_TEST_CODE: '', RAZORPAY_KEY_ID: '', RAZORPAY_KEY_SECRET: '',
+      OTP_TESTERS: '9000000081',
+    },
+  });
+  assert.deepEqual(JSON.parse(stdout), [['1234'], true]);
 });
 
 test('wrong details get one clear sentence', async () => {

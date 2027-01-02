@@ -35,7 +35,8 @@ if (production && razorpayId?.startsWith('rzp_test_')) {
   throw new Error('With Razorpay test keys bookings look paid without money. Use live keys in production.');
 }
 
-/** Until SMS works: customers who may log in on the live server. Their codes are in its log. */
+/** Until SMS works: who may log in on the live server, always with TESTER_CODE. Empty this list after that. */
+export const TESTER_CODE = '1234';
 const otpTesters = (process.env.OTP_TESTERS ?? '').split(',').map(x => x.trim()).filter(Boolean);
 if (otpTesters.some(mobile => !/^[6-9]\d{9}$/.test(mobile))) {
   throw new Error('OTP_TESTERS must be mobile numbers of 10 digits with commas between them.');
