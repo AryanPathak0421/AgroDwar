@@ -4,6 +4,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DialogHost } from './src/components/Dialog';
 import Icon, { IconName } from './src/components/Icon';
 import { isNew } from './src/data/jobs';
 import type { RootStackParamList } from './src/navigation/types';
@@ -107,6 +108,7 @@ export default function App() {
         <NavigationContainer>
           <Pages />
         </NavigationContainer>
+        <DialogHost />
       </AppStateProvider>
     </SafeAreaProvider>
   );

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Alert } from 'react-native';
+import { Dialog } from '../src/components/Dialog';
 import App from '../App';
 
 export type Tree = ReactTestRenderer.ReactTestRenderer;
@@ -36,7 +36,7 @@ export const openApp = async () => {
 };
 export const closeApp = (tree: Tree) => act(async () => { tree.unmount(); });
 
-export const lastAlert = () => (Alert.alert as jest.Mock).mock.lastCall!;
+export const lastAlert = () => (Dialog.alert as jest.Mock).mock.lastCall!;
 /** Presses a button of the last alert. */
 export const answer = async (text: string) => {
   await act(async () => { await lastAlert()[2].find((b: { text: string }) => b.text === text).onPress(); });

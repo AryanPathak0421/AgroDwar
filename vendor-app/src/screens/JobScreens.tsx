@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Dialog } from '../components/Dialog';
 import { api } from '../api';
 import { BillCard, JobCard, PhotoRow, StatusTrack } from '../components/parts';
 import PrimaryButton from '../components/PrimaryButton';
@@ -41,7 +42,7 @@ export function JobsScreen() {
 }
 
 const open = (url: string, problem: string) =>
-  Linking.openURL(url).catch(() => Alert.alert('Not possible on this phone', problem));
+  Linking.openURL(url).catch(() => Dialog.alert('Not possible on this phone', problem));
 
 /** What the vendor has to fill in to move the job on, when a tap is not enough. */
 function StepForm({ job }: { job: Job }) {
@@ -242,9 +243,9 @@ export function QuoteScreen({ route, navigation }: NativeStackScreenProps<RootSt
   const [note, setNote] = useState(job?.quote?.note ?? '');
   const send = async () => {
     if (lines.some(l => !l.label.trim() || !(l.amount > 0))) {
-      Alert.alert('Please check', 'Every line needs a name and an amount.');
+      Dialog.alert('Please check', 'Every line needs a name and an amount.');
     } else if (!note.trim()) {
-      Alert.alert('Please check', 'Write a note for the customer.');
+      Dialog.alert('Please check', 'Write a note for the customer.');
     } else if (await run(api.quote(id, lines, note))) {
       navigation.goBack();
     }

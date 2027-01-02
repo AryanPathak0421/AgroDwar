@@ -149,13 +149,44 @@ export function useSearch(start = '') {
   return { text, setText, words };
 }
 
+/** Asks in the style of the panel, in place of confirm() of the browser. Escape means no. */
+export function askFirst(title: string, text: string, yes: string, no: string) {
+  return new Promise<boolean>(done => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'ask';
+    dialog.setAttribute('role', 'alertdialog');
+    dialog.setAttribute('aria-label', title);
+    const add = <K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, words = '', className = '') => {
+      const made = document.createElement(tag);
+      made.textContent = words;
+      made.className = className;
+      parent.append(made);
+      return made;
+    };
+    add(dialog, 'h2', title);
+    add(dialog, 'p', text);
+    const answers = add(dialog, 'div', '', 'answers');
+    add(answers, 'button', no, 'outline').onclick = () => dialog.close();
+    add(answers, 'button', yes, 'danger solid').onclick = () => dialog.close('yes');
+    // A dialog below this one must not hear its events.
+    dialog.oncancel = event => event.stopPropagation();
+    dialog.onclose = () => {
+      dialog.remove();
+      done(dialog.returnValue === 'yes');
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 /** A panel at the right side. Asks before closing when something was typed and not sent. */
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
-  const close = () => {
+  const close = async () => {
     const typed = [...dialog.current!.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('textarea, [data-typed]')];
-    if (!typed.some(x => x.value.trim() && x.value !== x.dataset.typed) || confirm('Close without saving what you typed?')) {
+    const unsent = typed.some(x => x.value.trim() && x.value !== x.dataset.typed);
+    if (!unsent || (await askFirst('Close without saving?', 'What you typed will be lost.', 'Close', 'Keep writing'))) {
       onClose();
     }
   };

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { Alert } from 'react-native';
 import RazorpayCheckout from 'react-native-razorpay';
+import { Dialog } from './Dialog';
 import { Booking, dueOf } from '../data/bookings';
 import { rupees } from '../pricing';
 import { useApp } from '../state/AppState';
@@ -48,11 +48,13 @@ export default function PayButton({
         );
         // The server asks Razorpay, also when the page was closed: the money may have moved.
         if (!(await checkPayment(id))) {
-          Alert.alert(
+          Dialog.alert(
             closed === 'paid' ? 'Checking your payment' : 'Not paid yet',
             closed === 'paid'
               ? 'It will show here in a few minutes. Please do not pay again.'
               : `Your booking ${id} is saved. You can pay later from its page.`,
+            undefined,
+            { icon: closed === 'paid' ? 'clock' : 'card', tone: closed === 'paid' ? 'blue' : 'yellow' },
           );
         }
       }),

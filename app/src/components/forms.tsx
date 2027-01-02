@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { Dialog } from './Dialog';
 import { Coupon, discountFor, PriceLine, rupees, sumOf } from '../pricing';
 import { AddressInput, useApp } from '../state/AppState';
 import { colors, fonts } from '../theme';
@@ -70,9 +71,11 @@ export function AddressForm({ found, onSaved }: { found?: FoundPlace; onSaved?: 
 
   const save = () => {
     if (!line.trim() || !city.trim() || pin.length !== 6) {
-      Alert.alert(
+      Dialog.alert(
         'Check the address',
         'Fill every box. PIN code has 6 digits.',
+        undefined,
+        { icon: 'pin' },
       );
       return;
     }
@@ -223,11 +226,11 @@ export function usePayment({
   const apply = (value: string) => {
     const found = coupons.find(c => c.name === value.trim().toUpperCase());
     if (!found) {
-      Alert.alert('Coupon not found', 'Check the code and try again.');
+      Dialog.alert('Coupon not found', 'Check the code and try again.', undefined, { icon: 'coupon' });
     } else if (base < found.min) {
-      Alert.alert('Coupon not applied', `Needs ${rupees(found.min)} or more.`);
+      Dialog.alert('Coupon not applied', `Needs ${rupees(found.min)} or more.`, undefined, { icon: 'coupon' });
     } else if (found.once && couponUsed(bookings, found.name)) {
-      Alert.alert('Coupon not applied', 'You have already used this coupon.');
+      Dialog.alert('Coupon not applied', 'You have already used this coupon.', undefined, { icon: 'coupon' });
     } else {
       setCoupon(found.name);
       setCode(found.name);
@@ -377,7 +380,7 @@ export function useBook() {
           // A price, coupon or item has changed; show the new one.
           refresh();
         }
-        Alert.alert('Not booked yet', error.message);
+        Dialog.alert('Not booked yet', error.message, undefined, { icon: 'calendarRemove' });
       },
     );
   return { busy, book };

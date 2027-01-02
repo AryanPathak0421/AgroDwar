@@ -1,6 +1,7 @@
 import React, { ReactNode } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { Dialog } from './Dialog';
 import { photoUrl } from '../api';
 import type { FormField, Values } from '../data/catalog';
 import { digits, PriceLine, rupees, sumOf } from '../data/format';
@@ -19,15 +20,15 @@ async function takePhoto(from: 'camera' | 'gallery', onPhoto: (uri: string) => v
   if (uri) {
     onPhoto(uri);
   } else if (result.errorCode) {
-    Alert.alert('Photo not added', 'Could not open the camera or gallery. Please try again.');
+    Dialog.alert('Photo not added', 'Could not open the camera or gallery. Please try again.', undefined, { icon: 'camera' });
   }
 }
 export const askPhoto = (onPhoto: (uri: string) => void) =>
-  Alert.alert('Add a photo', undefined, [
+  Dialog.alert('Add a photo', 'Take a new one, or choose one from the phone.', [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Gallery', onPress: () => takePhoto('gallery', onPhoto) },
-    { text: 'Camera', onPress: () => takePhoto('camera', onPhoto) },
-  ]);
+    { text: 'Gallery', icon: 'image', onPress: () => takePhoto('gallery', onPhoto) },
+    { text: 'Camera', icon: 'camera', onPress: () => takePhoto('camera', onPhoto) },
+  ], { icon: 'camera', tone: 'green' });
 
 /** Photos on the server; a new one is sent at once. */
 export function PhotoRow({ photos, max = 5, onChange }: { photos: string[]; max?: number; onChange?: (photos: string[]) => void }) {

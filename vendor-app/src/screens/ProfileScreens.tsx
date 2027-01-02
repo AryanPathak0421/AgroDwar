@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Dialog } from '../components/Dialog';
 import Icon from '../components/Icon';
 import { api, paperSource, Profile } from '../api';
 import { askPhoto } from '../components/parts';
@@ -146,7 +147,7 @@ export function RegisterScreen() {
   const next = async () => {
     const error = profileError(id, profile);
     if (error) {
-      Alert.alert('Please check', error);
+      Dialog.alert('Please check', error);
     } else if (last) {
       if (await run(api.saveProfile(profile))) {
         setDraft(null);
@@ -182,7 +183,7 @@ export function EditProfileScreen({ route, navigation }: NativeStackScreenProps<
   const save = async () => {
     const error = profileError(part, draft);
     if (error) {
-      Alert.alert('Please check', error);
+      Dialog.alert('Please check', error);
       return;
     }
     if (part === 'categories' && missingPapers(draft).length) {
@@ -233,10 +234,10 @@ export function AccountScreen() {
   const missing = missingPapers(p).length;
   const edit = (part: ProfilePart) => () => navigation.navigate('EditProfile', { part });
   const askLogOut = () =>
-    Alert.alert('Log out?', 'Your jobs, listings and wallet stay safe in your account.', [
+    Dialog.alert('Log out?', 'Your jobs, listings and wallet stay safe in your account.', [
       { text: 'Stay', style: 'cancel' },
       { text: 'Log out', style: 'destructive', onPress: logOut },
-    ]);
+    ], { icon: 'logout' });
   return (
     <Screen title="Account" back={false}>
       <Card>

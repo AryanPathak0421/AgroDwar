@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Keyboard, PermissionsAndroid, Platform, Pressable, ScrollView, StatusBar,
-  StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Keyboard, PermissionsAndroid, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
 import { useNavigation } from '@react-navigation/native';
 import MapView, { PROVIDER_GOOGLE, Region } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Dialog } from '../components/Dialog';
 import { api, FoundPlace, Suggestion } from '../api';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
@@ -98,7 +98,7 @@ export default function MapScreen() {
     try {
       if (!(await mayLocate())) {
         if (!quiet) {
-          Alert.alert('Location is not allowed', 'Allow it in the phone settings, or search for your place.');
+          Dialog.alert('Location is not allowed', 'Allow it in the phone settings, or search for your place.', undefined, { icon: 'pin' });
         }
         return;
       }
@@ -108,7 +108,7 @@ export default function MapScreen() {
       }
     } catch {
       if (!quiet && open.current) {
-        Alert.alert('Location not found', 'Turn on the location of the phone, or search for your place.');
+        Dialog.alert('Location not found', 'Turn on the location of the phone, or search for your place.', undefined, { icon: 'pin' });
       }
     } finally {
       setLocating(false);

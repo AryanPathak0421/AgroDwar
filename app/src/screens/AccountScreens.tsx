@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
+import { Dialog } from '../components/Dialog';
 import { BookingSummary } from '../components/booking';
 import { AddressForm, addressLine } from '../components/forms';
 import Icon, { IconName } from '../components/Icon';
@@ -187,11 +188,11 @@ export function AccountScreen() {
     },
   ];
   const askLogOut = () =>
-    Alert.alert(
+    Dialog.alert(
       'Log out?',
       'Your cart and wishlist on this phone will be cleared. Your bookings are kept.',
       [
-        { text: 'Stay' },
+        { text: 'Stay', style: 'cancel' },
         {
           text: 'Log out',
           style: 'destructive',
@@ -201,6 +202,7 @@ export function AccountScreen() {
           },
         },
       ],
+      { icon: 'logout' },
     );
   return (
     <Screen title="Account" back={false}>

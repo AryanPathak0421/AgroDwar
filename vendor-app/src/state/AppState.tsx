@@ -1,5 +1,6 @@
 import React, { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState as Phone } from 'react-native';
+import { AppState as Phone } from 'react-native';
+import { Dialog } from '../components/Dialog';
 import { api, ApiError, Profile, VendorState } from '../api';
 import { save, Saved } from './storage';
 
@@ -61,7 +62,7 @@ export function AppStateProvider({ saved, children }: { saved: Saved | null; chi
         throw error;
       }
       ended(error);
-      Alert.alert('Please check', error.message);
+      Dialog.alert('Please check', error.message);
       return null;
     } finally {
       working.current = false;

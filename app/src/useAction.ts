@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Dialog } from './components/Dialog';
 import { ApiError, LoginEnded } from './api';
 
-const showAlert = (error: ApiError) => Alert.alert('Please try again', error.message);
+const showAlert = (error: ApiError) => Dialog.alert('Please try again', error.message);
 
 /** Runs one server action at a time. `busy` is true meanwhile; a failure is shown to the person. */
 export function useAction() {

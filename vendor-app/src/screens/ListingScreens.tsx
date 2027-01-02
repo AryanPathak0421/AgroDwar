@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Dialog } from '../components/Dialog';
 import { api, Item, photoUrl } from '../api';
 import { FormFields, PhotoRow } from '../components/parts';
 import PrimaryButton from '../components/PrimaryButton';
@@ -116,7 +117,7 @@ function useItem({ route, navigation }: Props) {
   const old = state.items.find(x => x.id === id);
   const save = async (error: string, data: object) => {
     if (error) {
-      Alert.alert('Please check', error);
+      Dialog.alert('Please check', error);
     } else if (await run(old ? api.changeItem(old.id, data) : api.addItem(category, data))) {
       navigation.goBack();
     }
@@ -129,10 +130,10 @@ function useItem({ route, navigation }: Props) {
       style={s.gap}
       disabled={busy}
       onPress={() =>
-        Alert.alert(`Delete ${nameOf(state, old)}?`, 'Customers will not see it any more.', [
+        Dialog.alert(`Delete ${nameOf(state, old)}?`, 'Customers will not see it any more.', [
           { text: 'Keep', style: 'cancel' },
           { text: 'Delete', style: 'destructive', onPress: async () => (await run(api.removeItem(old.id))) && navigation.goBack() },
-        ])
+        ], { icon: 'delete' })
       }
     />
   );

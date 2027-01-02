@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Dialog, DialogHost } from './src/components/Dialog';
 import Icon, { IconName } from './src/components/Icon';
 import type { RootStackParamList } from './src/navigation/types';
 import AboutScreen from './src/screens/AboutScreen';
@@ -53,7 +54,7 @@ function askToLogIn() {
   if (navigation.isReady()) {
     navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
   }
-  Alert.alert('Please log in again', 'Your login has ended.');
+  Dialog.alert('Please log in again', 'Your login has ended.', undefined, { icon: 'accountCircle', tone: 'blue' });
 }
 
 const tabIcons: Record<string, IconName> = {
@@ -146,6 +147,7 @@ export default function App({ maps }: { maps?: boolean }) {
               <Stack.Screen name="EditProfile" component={EditProfileScreen} />
             </Stack.Navigator>
           </NavigationContainer>
+          <DialogHost />
         </AppStateProvider>
       </CatalogProvider>
     </SafeAreaProvider>

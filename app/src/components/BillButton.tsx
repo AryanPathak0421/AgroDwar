@@ -1,5 +1,6 @@
 import React from 'react';
-import { Alert, StyleProp, ViewStyle } from 'react-native';
+import { StyleProp, ViewStyle } from 'react-native';
+import { Dialog } from './Dialog';
 import { billHtml } from '../bill';
 import { Booking, totalOf } from '../data/bookings';
 import NativePrint from '../specs/NativePrint';
@@ -14,7 +15,7 @@ export default function BillButton({ booking: b, style }: { booking: Booking; st
   }
   const open = () =>
     NativePrint!.print(`AgroTotal-Bill-${b.id}`, billHtml(b, name)).catch(() =>
-      Alert.alert('Bill not opened', 'This phone could not open the print page. Please try again.'),
+      Dialog.alert('Bill not opened', 'This phone could not open the print page. Please try again.', undefined, { icon: 'pdf' }),
     );
   return <PrimaryButton variant="outline" icon="pdf" label="Bill (PDF)" style={style} onPress={open} />;
 }

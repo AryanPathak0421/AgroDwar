@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Dialog } from '../components/Dialog';
 import AuthLayout from '../components/AuthLayout';
 import Icon, { IconName } from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
@@ -23,7 +24,7 @@ export default function LoginScreen({ navigation }: Props) {
 
   const sendOtp = async () => {
     if (value.length !== 10) {
-      Alert.alert('Check the number', 'Enter a 10 digit mobile number.');
+      Dialog.alert('Check the number', 'Enter a 10 digit mobile number.');
       return;
     }
     if (await work(value)) {

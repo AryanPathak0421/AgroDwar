@@ -1,4 +1,5 @@
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
+import { Dialog } from '../src/components/Dialog';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import { VendorState } from '../src/api';
 import { addPhoto, answer, closeApp, flip, has, lastAlert, logIn, openApp, openTab, press, Tree, type, wait } from '../test-utils/app';
@@ -14,7 +15,7 @@ const start = async (part: Partial<VendorState>) => {
 beforeEach(async () => {
   await storage.clear();
   jest.useFakeTimers();
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
 });
 afterEach(async () => {
   await closeApp(tree);

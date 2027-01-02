@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { Dialog } from '../components/Dialog';
 import { api } from '../api';
 import { Line } from '../components/parts';
 import PrimaryButton from '../components/PrimaryButton';
@@ -26,7 +27,7 @@ export function WalletScreen() {
   const withdraw = async () => {
     const error = withdrawError(state, Number(amount));
     if (error) {
-      Alert.alert('Please check', error);
+      Dialog.alert('Please check', error);
     } else if (await run(api.withdraw(Number(amount)))) {
       setAmount('');
     }

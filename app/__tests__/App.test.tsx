@@ -1,12 +1,13 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Alert, AppState, PermissionsAndroid, Platform } from 'react-native';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import Geolocation from '@react-native-community/geolocation';
 import RazorpayCheckout from 'react-native-razorpay';
 import App from '../App';
 import { fakeServer } from './fakeServer';
 import firstCatalog from '../src/data/catalog.json';
+import { Dialog } from '../src/components/Dialog';
 import { billHtml } from '../src/bill';
 import { Booking, dueOf } from '../src/data/bookings';
 import { deliveryFor, discountFor, nextDays, percentOff, rupees } from '../src/pricing';
@@ -290,7 +291,7 @@ test('login, cart, address and bookings survive closing the app', async () => {
 
   // Logging out clears it all, also after the next start.
   await openTab(tree, 'Account');
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const alert = jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
   await press(tree, 'Log out');
   await act(async () => { alert.mock.lastCall![2]![1].onPress!(); });
   await settle();
@@ -351,7 +352,7 @@ test('a known customer goes straight Home, with the profile and address from the
 }, 60000);
 
 test('without internet: login and changes say so, a logged in app still opens', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const alert = jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
   const noInternet = expect.stringContaining('Check your internet');
   let tree = await openApp();
   await press(tree, 'Skip');
@@ -384,7 +385,7 @@ test('without internet: login and changes say so, a logged in app still opens', 
 }, 60000);
 
 test('an ended login asks to log in again; only the same person finds the cart', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const alert = jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
   let tree = await openHome();
   await press(tree, 'Add Snake Plant');
   await closeApp(tree);
@@ -510,7 +511,7 @@ test('an item that is sold out or gone cannot be ordered', async () => {
 }, 60000);
 
 test('a lost answer never books twice, and the cart stays until it is booked', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const alert = jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
   const tree = await openHome();
   await press(tree, 'Add Snake Plant');
   await press(tree, 'Cart, 1 items');
@@ -518,7 +519,7 @@ test('a lost answer never books twice, and the cart stays until it is booked', a
   await addAddress(tree);
   server.loseAnswers = true;
   await press(tree, 'Place order, ₹498');
-  expect(alert).toHaveBeenLastCalledWith('Not booked yet', expect.stringContaining('internet'));
+  expect(alert).toHaveBeenLastCalledWith('Not booked yet', expect.stringContaining('internet'), undefined, expect.anything());
   expect(has(tree, 'Place order, ₹498')).toBe(true);
   server.loseAnswers = false;
   await press(tree, 'Place order, ₹498');
@@ -529,7 +530,7 @@ test('a lost answer never books twice, and the cart stays until it is booked', a
 }, 60000);
 
 test('a price that changed meanwhile is shown before booking', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const alert = jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
   const tree = await openHome();
   await press(tree, 'Add Snake Plant');
   await press(tree, 'Cart, 1 items');
@@ -537,7 +538,7 @@ test('a price that changed meanwhile is shown before booking', async () => {
   await addAddress(tree);
   server.catalog.products.find(p => p.id === 'snake')!.price = 400;
   await press(tree, 'Place order, ₹498');
-  expect(alert).toHaveBeenLastCalledWith('Not booked yet', expect.stringContaining('₹449'));
+  expect(alert).toHaveBeenLastCalledWith('Not booked yet', expect.stringContaining('₹449'), undefined, expect.anything());
   expect(has(tree, 'Place order, ₹449')).toBe(true);
 }, 60000);
 
@@ -629,7 +630,7 @@ test('prices, coupons and dates', () => {
 });
 
 test('online payment opens after booking; only the server says that it is paid', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const alert = jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
   const open = RazorpayCheckout.open as jest.Mock;
   server.catalog.settings.payOnline = true;
   const tree = await openHome();
@@ -646,13 +647,13 @@ test('online payment opens after booking; only the server says that it is paid',
     key: 'rzp_test_x', order_id: 'order_AD1001', amount: 49800, currency: 'INR',
     prefill: { contact: '+919000000000', method: 'upi' },
   });
-  expect(alert).toHaveBeenLastCalledWith('Not paid yet', expect.stringContaining('AD1001'));
+  expect(alert).toHaveBeenLastCalledWith('Not paid yet', expect.stringContaining('AD1001'), undefined, expect.anything());
   expect(has(tree, 'Order placed')).toBe(true);
 
   // The page says paid, but the server has not seen the money.
   open.mockResolvedValueOnce({ razorpay_payment_id: 'pay_1' });
   await press(tree, 'Pay ₹498 online');
-  expect(alert).toHaveBeenLastCalledWith('Checking your payment', expect.any(String));
+  expect(alert).toHaveBeenLastCalledWith('Checking your payment', expect.any(String), undefined, expect.anything());
 
   // From the booking page, and this time it arrives.
   await press(tree, 'Track order');
@@ -847,7 +848,7 @@ test('a cancelled booking says why, and a bill opens as a PDF', async () => {
   expect(mockPrint).toHaveBeenCalledTimes(1);
   expect(mockPrint.mock.calls[0][0]).toBe('AgroTotal-Bill-AD1001');
   expect(mockPrint.mock.calls[0][1]).toContain('₹498');
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const alert = jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
   mockPrint.mockRejectedValueOnce(new Error('no printer'));
   await press(tree, 'Bill (PDF)');
   expect(alert.mock.calls[0][0]).toBe('Bill not opened');
@@ -873,3 +874,26 @@ test('the bill: typed text is never HTML, and a deposit that is back is not due'
   expect(dueOf({ ...b, step: 2 })).toBe(6200);
   expect(dueOf({ ...b, paid: 6200, refunded: 2000 })).toBe(0);
 });
+
+test('a dialog of the app asks first; cancel, the back button and a second tap are safe', async () => {
+  const tree = await openHome();
+  await openTab(tree, 'Account');
+  await press(tree, 'Log out');
+  expect(has(tree, 'Your cart and wishlist on this phone')).toBe(true);
+  await press(tree, 'Stay');
+  expect(has(tree, 'Your cart and wishlist on this phone')).toBe(false);
+
+  const done = jest.fn();
+  await act(async () => {
+    Dialog.alert('First', 'One', [{ text: 'No', style: 'cancel' }, { text: 'Yes', onPress: done }]);
+    Dialog.alert('Second');
+  });
+  expect(has(tree, '"First"')).toBe(true);
+  expect(has(tree, '"Second"')).toBe(false);
+  const yes = tree.root.findAll(n => n.props.accessibilityLabel === 'Yes' && n.props.onPress)[0].props.onPress;
+  await act(async () => { yes(); yes(); });
+  expect(done).toHaveBeenCalledTimes(1);
+  expect(has(tree, '"Second"')).toBe(true);
+  await act(async () => { tree.root.findAll(n => n.props.onRequestClose)[0].props.onRequestClose(); });
+  expect(has(tree, '"Second"')).toBe(false);
+}, 60000);

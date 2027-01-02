@@ -1,5 +1,6 @@
 import { FormEvent, Fragment, SyntheticEvent, useEffect, useRef, useState } from 'react';
 import { api, ApiError, Item, Kind } from './api';
+import { askFirst } from './common';
 import { Field, kinds } from './fields';
 import Photo from './Photo';
 
@@ -87,9 +88,9 @@ export default function ItemForm({ kind, item, others, onClose, onSaved, onLogge
   useEffect(() => dialog.current?.showModal(), []);
 
   const first = useRef(JSON.stringify([start, photo, active, stock]));
-  const close = () => {
+  const close = async () => {
     const changed = JSON.stringify([values, photo, active, stock]) !== first.current;
-    if (!busy && (!changed || confirm('Close without saving your changes?'))) {
+    if (!busy && (!changed || (await askFirst('Close without saving?', 'Your changes will be lost.', 'Close', 'Keep editing')))) {
       onClose();
     }
   };

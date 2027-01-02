@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { api, Booking } from './api';
-import { Dialog, KIND, MoneyForm, PageProps, Phone, ReplyForm, rupees, timeOf, useData, useWork } from './common';
+import { askFirst, Dialog, KIND, MoneyForm, PageProps, Phone, ReplyForm, rupees, timeOf, useData, useWork } from './common';
 
 type Line = { label: string; amount: string };
 /** The same reasons as on the server. */
@@ -293,7 +293,8 @@ function Work({ b, onChange, onStale, onLoggedOut }: {
             className="stack"
             onSubmit={async event => {
               event.preventDefault();
-              if (confirm(`Cancel ${b.id}? This cannot be undone.`) && (await work('cancel', { reason }))) {
+              const sure = await askFirst(`Cancel ${b.id}?`, 'The customer sees the reason. This cannot be undone.', 'Cancel booking', 'Keep it');
+              if (sure && (await work('cancel', { reason }))) {
                 setReason('');
               }
             }}

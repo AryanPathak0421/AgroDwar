@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Dialog } from '../components/Dialog';
 import { AddressSection, SubmitButton, useBook, usePayment } from '../components/forms';
 import Icon from '../components/Icon';
 import { Card, CheckRow, Chips, Field, GonePage, Hero, OptionList, Screen, SectionTitle, Segmented, Stepper } from '../components/ui';
@@ -335,7 +336,7 @@ export function BusinessScreen() {
   const { busy, book } = useBook();
   const send = () => {
     if (!detail.trim()) {
-      Alert.alert('Your requirement', 'Write at least a short line about your need');
+      Dialog.alert('Your requirement', 'Write at least a short line about your need');
       return;
     }
     book({ kind: 'b2b', need, place, detail: detail.trim(), visit });

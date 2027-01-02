@@ -1,4 +1,5 @@
-import { Alert } from 'react-native';
+import { act } from 'react-test-renderer';
+import { Dialog } from '../src/components/Dialog';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import { addPhoto, answer, closeApp, has, lastAlert, logIn, openApp, openTab, press, type, wait } from '../test-utils/app';
 import { approved, server } from '../test-utils/server';
@@ -8,7 +9,7 @@ beforeEach(async () => {
   await storage.clear();
   server.reset();
   jest.useFakeTimers();
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  jest.spyOn(Dialog, 'alert').mockImplementation(() => {});
 });
 afterEach(() => jest.useRealTimers());
 
@@ -153,3 +154,19 @@ test('damaged data starts at the login', async () => {
   expect(warn).toHaveBeenCalled();
   await closeApp(tree);
 }, 60000);
+
+test('a photo is chosen from two large tiles', async () => {
+  jest.restoreAllMocks();
+  const tree = await openApp();
+  const [camera, gallery] = [jest.fn(), jest.fn()];
+  await act(async () => {
+    Dialog.alert('Add a photo', undefined, [
+      { text: 'Cancel', style: 'cancel' }, { text: 'Gallery', icon: 'image', onPress: gallery }, { text: 'Camera', icon: 'camera', onPress: camera },
+    ]);
+  });
+  expect(has(tree, 'Add a photo')).toBe(true);
+  await press(tree, 'Camera');
+  expect([camera, gallery].map(f => f.mock.calls.length)).toEqual([1, 0]);
+  expect(has(tree, 'Add a photo')).toBe(false);
+  await closeApp(tree);
+});

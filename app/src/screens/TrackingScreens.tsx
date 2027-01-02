@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Dialog } from '../components/Dialog';
 import { BookingSummary, StatusTrack } from '../components/booking';
 import BillButton from '../components/BillButton';
 import { BillCard, PaymentPicker } from '../components/forms';
@@ -447,7 +448,7 @@ export function RequestScreen({ navigation, route }: Props<'Request'>) {
   const { title, hint, after } = TOPICS[topic];
   const send = () => {
     if (!text.trim()) {
-      Alert.alert(title, 'Write a short message first.');
+      Dialog.alert(title, 'Write a short message first.');
       return;
     }
     run(async () => {

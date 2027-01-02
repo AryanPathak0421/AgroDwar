@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Dialog } from '../components/Dialog';
 import AuthLayout from '../components/AuthLayout';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
@@ -77,7 +78,7 @@ export default function OtpScreen({ navigation, route }: Props) {
         accessibilityRole="button"
         accessibilityLabel="Send a new OTP"
         disabled={again.busy}
-        onPress={async () => (await again.work(mobile)) && Alert.alert('New OTP sent', `For +91 ${mobile}`)}
+        onPress={async () => (await again.work(mobile)) && Dialog.alert('New OTP sent', `For +91 ${mobile}`, undefined, { icon: 'checkCircle', tone: 'green' })}
         style={s.change}
       >
         <Text style={s.changeText}>Send a new OTP</Text>

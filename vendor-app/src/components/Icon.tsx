@@ -49,6 +49,7 @@ const glyphs = {
   info: 983805,
   lifebuoy: 985214,
   list: 984918,
+  logout: 983875,
   magnify: 983881,
   map: 983885,
   mapRadius: 983890,
