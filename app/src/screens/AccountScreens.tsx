@@ -278,7 +278,7 @@ export function AccountScreen() {
         style={s.gap}
         onPress={askLogOut}
       />
-      <Text style={s.version}>Agro Dwar, version 0.4.2</Text>
+      <Text style={s.version}>Agro Total, version 0.4.2</Text>
     </Screen>
   );
 }
@@ -538,7 +538,7 @@ export function HelpScreen() {
               <Text style={s.answer}>{r.text}</Text>
               {!!r.reply && (
                 <View style={s.reply}>
-                  <Text style={s.strong}>Agro Dwar</Text>
+                  <Text style={s.strong}>Agro Total</Text>
                   <Text style={s.answer}>{r.reply}</Text>
                 </View>
               )}

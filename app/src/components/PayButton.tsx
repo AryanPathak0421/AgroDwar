@@ -38,7 +38,7 @@ export default function PayButton({
           order_id: order.id,
           amount: order.amount,
           currency: 'INR',
-          name: 'Agro Dwar',
+          name: 'Agro Total',
           description: `${title}, ${id}`,
           prefill: { name: order.name, contact: `+91${order.mobile}`, method: METHOD[payment ?? ''] },
           theme: { color: colors.brand },

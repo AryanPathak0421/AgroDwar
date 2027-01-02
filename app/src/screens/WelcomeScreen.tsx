@@ -81,7 +81,7 @@ export default function WelcomeScreen({ navigation }: Props) {
         />
         <View style={[styles.header, { top: insets.top + 12 }]}>
           <Logo width={37} />
-          <Text style={styles.brand}>Agro Dwar</Text>
+          <Text style={styles.brand}>Agro Total</Text>
           {!last && (
             <Pressable
               accessibilityRole="button"

@@ -1,7 +1,7 @@
 import type { Booking, TeamRequest, Topic } from './data/bookings';
 
 /**
- * The Agro Dwar server (../backend). Release builds use the live one. While developing,
+ * The Agro Total server (../backend). Release builds use the live one. While developing,
  * "localhost" on the phone reaches the computer through `adb reverse tcp:4000 tcp:4000`.
  */
 export const API_URL = __DEV__ ? 'http://localhost:4000/v1' : 'https://agrototal.in/v1';
@@ -117,7 +117,7 @@ async function request<T>(method: string, path: string, token?: string, body?: o
     text = await response.text();
     status = response.status;
   } catch {
-    throw new ApiError(0, 'Could not reach Agro Dwar. Check your internet and try again.');
+    throw new ApiError(0, 'Could not reach Agro Total. Check your internet and try again.');
   } finally {
     clearTimeout(timer);
   }

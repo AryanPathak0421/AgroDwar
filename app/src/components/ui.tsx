@@ -92,7 +92,7 @@ export function Screen({
             </Pressable>
           )}
           <View style={s.flex}>
-            <Text style={s.eyebrow}>Agro Dwar</Text>
+            <Text style={s.eyebrow}>Agro Total</Text>
             <Text style={s.title} numberOfLines={1}>
               {title}
             </Text>
