@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AddressSection, PriceDetails, SubmitButton, useBook, usePayment } from '../components/forms';
 import Icon from '../components/Icon';
@@ -43,6 +43,14 @@ export function ShopScreen() {
   const [range, setRange] = useState('Any price');
   const [inStock, setInStock] = useState(false);
   const [offer, setOffer] = useState(false);
+  // Home opens one group; the params are new with every press there.
+  const wanted = useRoute<any>().params;
+  useEffect(() => {
+    if (wanted?.group) {
+      setGroup(wanted.group);
+      setQuery('');
+    }
+  }, [wanted]);
 
   const list = products.filter(
     p =>

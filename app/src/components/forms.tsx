@@ -6,6 +6,7 @@ import { AddressInput, useApp } from '../state/AppState';
 import { colors, fonts } from '../theme';
 import { useAction } from '../useAction';
 import type { BookingInput, PaymentInput } from '../api';
+import { FoundPlace, hasMaps } from '../maps';
 import { useCatalog } from '../state/Catalog';
 import Icon from './Icon';
 import PrimaryButton from './PrimaryButton';
@@ -56,13 +57,16 @@ export function AddressSection({ title }: { title: string }) {
 export const addressLine = (a: AddressInput) =>
   `${a.line}, ${a.city} - ${a.pin}`;
 
-export function AddressForm({ onSaved }: { onSaved?: () => void }) {
+/** `found` fills the form with a place from the map; the house number is still to be typed. */
+export function AddressForm({ found, onSaved }: { found?: FoundPlace; onSaved?: () => void }) {
+  const navigation = useNavigation<any>();
   const { addAddress } = useApp();
   const { busy, run } = useAction();
   const [kind, setKind] = useState('Home');
-  const [line, setLine] = useState('');
-  const [city, setCity] = useState('');
-  const [pin, setPin] = useState('');
+  const [house, setHouse] = useState('');
+  const [line, setLine] = useState(found?.line ?? '');
+  const [city, setCity] = useState(found?.city ?? '');
+  const [pin, setPin] = useState(found?.pin ?? '');
 
   const save = () => {
     if (!line.trim() || !city.trim() || pin.length !== 6) {
@@ -73,7 +77,13 @@ export function AddressForm({ onSaved }: { onSaved?: () => void }) {
       return;
     }
     run(async () => {
-      await addAddress({ kind, line: line.trim(), city: city.trim(), pin });
+      await addAddress({
+        kind,
+        line: [house.trim(), line.trim()].filter(Boolean).join(', '),
+        city: city.trim(),
+        pin,
+        ...(found && { lat: found.lat, lng: found.lng }),
+      });
       onSaved?.();
     });
   };
@@ -86,8 +96,18 @@ export function AddressForm({ onSaved }: { onSaved?: () => void }) {
         value={kind}
         onChange={setKind}
       />
+      {found && (
+        <Field
+          label="House, flat or farm"
+          placeholder="For example, 24 or Ram's farm"
+          maxLength={60}
+          value={house}
+          onChangeText={setHouse}
+        />
+      )}
       <Field
         label="Address"
+        maxLength={found ? 138 : 200}
         placeholder="House no, street or village"
         value={line}
         onChangeText={setLine}
@@ -106,18 +126,15 @@ export function AddressForm({ onSaved }: { onSaved?: () => void }) {
         value={pin}
         onChangeText={v => setPin(v.replace(/\D/g, ''))}
       />
-      <PrimaryButton
-        variant="outline"
-        icon="crosshairs"
-        label="Add my current location"
-        style={s.gap}
-        onPress={() =>
-          Alert.alert(
-            'Not connected yet',
-            'Location is not part of this frontend yet.',
-          )
-        }
-      />
+      {hasMaps() && (
+        <PrimaryButton
+          variant="outline"
+          icon="map"
+          label={found ? 'Change the place on the map' : 'Choose on the map'}
+          style={s.gap}
+          onPress={() => navigation.navigate('Map')}
+        />
+      )}
       <PrimaryButton label="Save address" busy={busy} style={s.gap} onPress={save} />
     </Card>
   );
@@ -172,6 +189,9 @@ export function PaymentPicker({
 
 const usesCoupon = (bill: PriceLine[], name: string) =>
   bill.some(line => line.label === `Coupon ${name}`);
+/** A coupon that works once is gone after the first booking that was not cancelled. */
+export const couponUsed = (bookings: { cancelled?: boolean; bill: PriceLine[] }[], name: string) =>
+  bookings.some(b => !b.cancelled && usesCoupon(b.bill, name));
 
 /**
  * Payment, coupon and price details: the last part of every booking form.
@@ -206,7 +226,7 @@ export function usePayment({
       Alert.alert('Coupon not found', 'Check the code and try again.');
     } else if (base < found.min) {
       Alert.alert('Coupon not applied', `Needs ${rupees(found.min)} or more.`);
-    } else if (found.once && bookings.some(b => !b.cancelled && usesCoupon(b.bill, found.name))) {
+    } else if (found.once && couponUsed(bookings, found.name)) {
       Alert.alert('Coupon not applied', 'You have already used this coupon.');
     } else {
       setCoupon(found.name);

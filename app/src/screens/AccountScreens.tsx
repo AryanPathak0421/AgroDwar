@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
 import { BookingSummary } from '../components/booking';
 import { AddressForm, addressLine } from '../components/forms';
@@ -449,11 +449,18 @@ export function UpdatesScreen() {
 }
 
 export function AddressesScreen() {
+  const navigation = useNav();
+  const found = useRoute<any>().params?.found;
   const { addresses, address, selectAddress, removeAddress } = useApp();
   const [adding, setAdding] = useState(false);
   const { busy, run } = useAction();
   return (
     <Screen title="Addresses">
+      {found && (
+        <View style={s.newAddress}>
+          <AddressForm key={`${found.lat},${found.lng}`} found={found} onSaved={() => navigation.goBack()} />
+        </View>
+      )}
       {addresses.map(a => {
         const on = a.id === address?.id;
         return (
@@ -487,7 +494,7 @@ export function AddressesScreen() {
           </Pressable>
         );
       })}
-      {adding || !addresses.length ? (
+      {found ? null : adding || !addresses.length ? (
         <View style={!addresses.length && s.gap}>
           <AddressForm onSaved={() => setAdding(false)} />
         </View>
@@ -597,6 +604,7 @@ const s = StyleSheet.create({
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center' },
   gap: { marginTop: 20 },
+  newAddress: { marginTop: 20, marginBottom: 20 },
   nextBooking: { marginTop: 12 },
   bill: { marginTop: 20 },
   billRow: { marginBottom: 10, flexDirection: 'row', alignItems: 'center' },

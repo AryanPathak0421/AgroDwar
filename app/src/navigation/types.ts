@@ -1,4 +1,5 @@
 import type { Topic } from '../data/bookings';
+import type { FoundPlace } from '../maps';
 
 export type RootStackParamList = {
   Welcome: undefined;
@@ -23,7 +24,9 @@ export type RootStackParamList = {
   Payments: undefined;
   Updates: undefined;
   Wishlist: undefined;
-  Addresses: undefined;
+  /** `found` is a place chosen on the map, for a new address. */
+  Addresses: { found?: FoundPlace } | undefined;
+  Map: undefined;
   Help: undefined;
   Credits: undefined;
   EditProfile: undefined;

@@ -1,31 +1,31 @@
 import React from 'react';
-import Svg, { Path, Rect } from 'react-native-svg';
+import { Image, StyleSheet, View } from 'react-native';
 import { colors } from '../theme';
 
-type Props = { width: number; variant?: 'light' | 'dark' };
+const MARK = require('../assets/logo/mark.png');
+const FULL = require('../assets/logo/full.png');
 
-/** `light` sits on photos and dark green; `dark` sits on white. */
-export default function Logo({ width, variant = 'light' }: Props) {
-  const light = variant === 'light';
-  const frame = light ? colors.white : colors.brand;
+/** The sign alone, on a white tile: it is dark green and would vanish on photos and dark green. */
+export default function Logo({ width }: { width: number }) {
   return (
-    <Svg width={width} height={(width * 495) / 512} viewBox="320 330 512 495">
-      <Path d="M376 793V530a200 200 0 0 1 400 0v263z" fill={frame} />
-      <Path
-        d="M434 793V530a142 142 0 0 1 284 0v263z"
-        fill={light ? colors.brand : colors.white}
-      />
-      <Path d="M434 763q142-86 284 0v30H434z" fill={colors.sun} />
-      <Rect x={320} y={793} width={512} height={32} rx={16} fill={frame} />
-      <Rect x={563} y={543} width={26} height={208} rx={13} fill={frame} />
-      <Path
-        d="M692 453C700 540 655 580 578 582C578 505 620 458 692 453z"
-        fill={frame}
-      />
-      <Path
-        d="M460 517C540 519 577 560 576 634C500 638 460 595 460 517z"
-        fill={light ? '#A6D96A' : colors.accent}
-      />
-    </Svg>
+    <View style={[s.tile, { width, height: width, borderRadius: width / 4 }]}>
+      <Image source={MARK} resizeMode="contain" style={{ width: width * 0.84, height: width * 0.77 }} />
+    </View>
   );
 }
+
+/** The whole logo with the name, for white pages. */
+export function FullLogo({ width }: { width: number }) {
+  return (
+    <Image
+      source={FULL}
+      resizeMode="contain"
+      accessibilityLabel="Agro Total, complete agriculture solutions"
+      style={{ width, height: (width * 454) / 553 }}
+    />
+  );
+}
+
+const s = StyleSheet.create({
+  tile: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
+});

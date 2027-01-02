@@ -5,7 +5,7 @@ import Bookings from './Bookings';
 import CatalogPage from './CatalogPage';
 import Customers from './Customers';
 import Dashboard from './Dashboard';
-import Logo from './Logo';
+import Logo, { FullLogo } from './Logo';
 import Payments from './Payments';
 import Reports from './Reports';
 import Reviews from './Reviews';
@@ -46,8 +46,8 @@ function Login({ onLogin }: { onLogin: (email: string) => void }) {
   return (
     <div className="login">
       <form onSubmit={submit}>
-        <div className="brand"><Logo /> Agro Total</div>
         <div className="login-body">
+          <FullLogo />
           <h1>Admin login</h1>
           <label htmlFor="email">Email</label>
           <input id="email" type="email" autoComplete="username" required autoFocus value={email} onChange={e => setEmail(e.target.value)} />

@@ -80,7 +80,7 @@ export default function WelcomeScreen({ navigation }: Props) {
           style={styles.shade}
         />
         <View style={[styles.header, { top: insets.top + 12 }]}>
-          <Logo width={37} />
+          <Logo width={46} />
           <Text style={styles.brand}>Agro Total</Text>
           {!last && (
             <Pressable

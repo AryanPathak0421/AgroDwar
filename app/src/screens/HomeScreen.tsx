@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import {
   Image,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
+  RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -13,8 +16,10 @@ import { useNavigation } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import HomeBanners from '../components/HomeBanner';
+import HomeMore, { Heading, PAGE } from '../components/HomeMore';
 import Icon from '../components/Icon';
 import Logo from '../components/Logo';
+import { hasMaps } from '../maps';
 import ProductCard from '../components/ProductCard';
 import QuickIcon, { QuickIconName } from '../components/QuickIcons';
 import { CartButton } from '../components/ui';
@@ -36,38 +41,31 @@ const farm = [
   { title: 'Business Projects', text: 'Hotels, offices, societies', photo: require('../assets/photos/s11.jpg'), route: 'Business' },
 ];
 
-function Heading({ title, onSeeAll }: { title: string; onSeeAll?: () => void }) {
-  return (
-    <View style={s.heading}>
-      <Text style={s.headingText}>{title}</Text>
-      {onSeeAll && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`See all, ${title}`}
-          hitSlop={10}
-          onPress={onSeeAll}
-          style={s.row}
-        >
-          <Text style={s.seeAll}>See all</Text>
-          <Icon name="arrowRight" size={14} color={colors.accent} style={s.arrow} />
-        </Pressable>
-      )}
-    </View>
-  );
-}
-
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { name, address, bookings, seen } = useApp();
-  const { services, products, homeServices, bestSellers, banners, notices } = useCatalog();
+  const { services, products, homeServices, bestSellers, banners, notices, refresh } = useCatalog();
   const current = bookings.find(isActive);
   const updates = bookings.reduce((t, b) => t + b.history.length, 0) + notices.length;
   const news = Math.max(0, updates - seen);
   const openLink = (link: string) => (link === 'Shop' ? openShop() : navigation.navigate(link));
   const [query, setQuery] = useState('');
   // New params each time: with the same object a second press would do nothing.
-  const openShop = () => navigation.navigate('Tabs', { screen: 'Shop' });
+  const openShop = (group = 'All') => navigation.navigate('Tabs', { screen: 'Shop', params: { group } });
+  const [shown, setShown] = useState(PAGE);
+  const [pulling, setPulling] = useState(false);
+  const reload = async () => {
+    setPulling(true);
+    await refresh();
+    setPulling(false);
+  };
+  /** The page grows a little before its end is reached. */
+  const onScroll = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (e.contentOffset.y + e.layoutMeasurement.height > e.contentSize.height - 400 && shown < products.length) {
+      setShown(shown + PAGE);
+    }
+  };
 
   const q = query.trim().toLowerCase();
   const found = q
@@ -87,11 +85,11 @@ export default function HomeScreen() {
           style={s.headerFade}
         />
         <View style={[s.top, { paddingTop: insets.top + 5 }]}>
-          <Logo width={33} />
+          <Logo width={38} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Change address"
-            onPress={() => navigation.navigate('Addresses')}
+            onPress={() => navigation.navigate(hasMaps() ? 'Map' : 'Addresses')}
             style={s.greeting}
           >
             <Text style={s.hello} numberOfLines={1}>Namaste, {name} 👋</Text>
@@ -133,7 +131,7 @@ export default function HomeScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Shop by category"
-            onPress={openShop}
+            onPress={() => openShop()}
             style={s.tune}
           >
             <Icon name="tune" size={20} color={colors.white} />
@@ -159,7 +157,13 @@ export default function HomeScreen() {
           ))}
         </ScrollView>
       ) : (
-        <ScrollView contentContainerStyle={s.content}>
+        <ScrollView
+          testID="home"
+          contentContainerStyle={s.content}
+          scrollEventThrottle={100}
+          onScroll={onScroll}
+          refreshControl={<RefreshControl refreshing={pulling} onRefresh={reload} colors={[colors.accent]} />}
+        >
           <HomeBanners banners={banners.filter(b => b.place === 'top')} onOpen={openLink} />
 
           <View style={s.quick}>
@@ -231,7 +235,7 @@ export default function HomeScreen() {
             </Pressable>
           ))}
 
-          <Heading title="Best Selling Plants" onSeeAll={openShop} />
+          <Heading title="Best Selling Plants" onSeeAll={() => openShop()} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.hList}>
             {bestSellers.map(p => (
               <ProductCard key={p.id} compact width={99} product={p} />
@@ -254,6 +258,8 @@ export default function HomeScreen() {
               </Pressable>
             ))}
           </ScrollView>
+
+          <HomeMore shown={shown} onOpen={route => navigation.navigate(route)} onShop={openShop} />
         </ScrollView>
       )}
     </View>
@@ -322,16 +328,6 @@ const s = StyleSheet.create({
   quickItem: { flex: 1, height: 45, alignItems: 'center', justifyContent: 'space-between' },
   quickLine: { borderLeftWidth: 1, borderLeftColor: colors.line },
   quickText: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 16, color: colors.text },
-  heading: {
-    marginTop: 13,
-    marginBottom: 7,
-    marginHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headingText: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 21, color: colors.dark },
-  seeAll: { fontFamily: fonts.bold, fontSize: 12, lineHeight: 18, color: colors.accent },
   hList: { paddingHorizontal: 10, paddingBottom: 4, gap: 5.5 },
   service: { width: 98, height: 102, padding: 3, borderRadius: 14, backgroundColor: colors.white, ...shadow },
   servicePhoto: { width: '100%', height: 64, borderRadius: 11 },

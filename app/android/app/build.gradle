@@ -72,7 +72,17 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+// android/maps.properties is not in git: MAPS_API_KEY=... Without it the address is typed.
+def mapsFile = rootProject.file("maps.properties")
+def mapsKey = ""
+if (mapsFile.exists()) {
+    def values = new Properties()
+    mapsFile.withInputStream { values.load(it) }
+    mapsKey = values.getProperty("MAPS_API_KEY", "").trim()
+}
+
 android {
+    buildFeatures { buildConfig true }
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
@@ -84,6 +94,10 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        buildConfigField "String", "MAPS_API_KEY", "\"${mapsKey}\""
+        manifestPlaceholders.mapsKey = mapsKey
+        // react-native-maps uses a call that React Native 0.89 calls old: a warning, not an error.
+        externalNativeBuild { cmake { cppFlags "-Wno-error=deprecated-declarations" } }
     }
     signingConfigs {
         debug {
