@@ -164,6 +164,23 @@ test('codes and tokens are never stored as they are', async () => {
   assert.ok(!rows.includes('"1234"'));
 });
 
+test('on the live server only testers get an OTP until SMS works', () => {
+  const send = mobile => {
+    const script = `const { SmsService } = await import('./dist/auth/sms.service.js');
+      await new SmsService().sendOtp('${mobile}', '4821').catch(error => console.log(error.message));`;
+    return execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env, NODE_ENV: 'production', OTP_TEST_CODE: '', RAZORPAY_KEY_ID: '', RAZORPAY_KEY_SECRET: '',
+        OTP_TESTERS: '9000000081, 9000000082',
+      },
+    });
+  };
+  assert.match(send('9000000082'), /0082: 4821/);
+  assert.match(send('9000000083'), /not open yet/);
+  assert.doesNotMatch(send('9000000083'), /4821/);
+});
+
 test('wrong details get one clear sentence', async () => {
   const { token } = await logIn('9000000009');
   const cases = [

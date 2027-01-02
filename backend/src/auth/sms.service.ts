@@ -8,14 +8,14 @@ export class SmsService {
 
   constructor() {
     if (config.production) {
-      this.logger.warn('No SMS gateway is connected yet: the admin panel works, customers cannot log in.');
+      this.logger.warn('No SMS gateway is connected yet: only the numbers in OTP_TESTERS can log in.');
     }
   }
 
   async sendOtp(mobile: string, code: string) {
-    if (config.production) {
-      throw new ServiceUnavailableException('Login by OTP is not available yet');
+    if (config.production && !config.otpTesters.includes(mobile)) {
+      throw new ServiceUnavailableException('Login is not open yet. Please try again later');
     }
-    this.logger.log(`Not sent (development). Code for ******${mobile.slice(-4)}: ${code}`);
+    this.logger.log(`Not sent. Code for ******${mobile.slice(-4)}: ${code}`);
   }
 }

@@ -35,6 +35,12 @@ if (production && razorpayId?.startsWith('rzp_test_')) {
   throw new Error('With Razorpay test keys bookings look paid without money. Use live keys in production.');
 }
 
+/** Until SMS works: customers who may log in on the live server. Their codes are in its log. */
+const otpTesters = (process.env.OTP_TESTERS ?? '').split(',').map(x => x.trim()).filter(Boolean);
+if (otpTesters.some(mobile => !/^[6-9]\d{9}$/.test(mobile))) {
+  throw new Error('OTP_TESTERS must be mobile numbers of 10 digits with commas between them.');
+}
+
 export const config = {
   production,
   /** In development only this computer can reach the server, because the test OTP opens every account. */
@@ -43,6 +49,7 @@ export const config = {
   databaseUrl: required('DATABASE_URL'),
   otpSecret,
   otpTestCode,
+  otpTesters,
   /** Null: the app does not offer online payment. The secret never leaves the server. */
   razorpay:
     razorpayId && razorpaySecret

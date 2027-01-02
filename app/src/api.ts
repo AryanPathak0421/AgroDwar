@@ -1,10 +1,10 @@
 import type { Booking, TeamRequest, Topic } from './data/bookings';
 
 /**
- * The Agro Dwar server (../backend). "localhost" on the phone reaches the computer through
- * `adb reverse tcp:4000 tcp:4000`. Put the live https address here before release.
+ * The Agro Dwar server (../backend). Release builds use the live one. While developing,
+ * "localhost" on the phone reaches the computer through `adb reverse tcp:4000 tcp:4000`.
  */
-export const API_URL = 'http://localhost:4000/v1';
+export const API_URL = __DEV__ ? 'http://localhost:4000/v1' : 'https://agrototal.in/v1';
 const TIMEOUT = 15_000;
 
 export type AccountKind = 'Individual' | 'Business';

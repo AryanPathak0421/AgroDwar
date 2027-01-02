@@ -65,8 +65,11 @@ export class AuthService {
     try {
       await this.sms.sendOtp(mobile, code);
     } catch (error) {
-      this.logger.error('Could not send the OTP', error);
       await this.prisma.otpCode.delete({ where: { id: row.id } });
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      this.logger.error('Could not send the OTP', error);
       throw new ServiceUnavailableException('Could not send the OTP. Please try again');
     }
     return { resendInSeconds: RESEND_AFTER / SECOND, expiresInSeconds: CODE_LIFE / SECOND };
