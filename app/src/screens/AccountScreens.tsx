@@ -5,6 +5,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import { BookingSummary } from '../components/booking';
 import { AddressForm, addressLine } from '../components/forms';
 import Icon, { IconName } from '../components/Icon';
+import BillButton from '../components/BillButton';
 import PrimaryButton from '../components/PrimaryButton';
 import {
   Card,
@@ -36,7 +37,6 @@ import { useCatalog } from '../state/Catalog';
 import { colors, fonts, shadow, Tone, tones } from '../theme';
 import { useAction } from '../useAction';
 import { useFresh } from '../useFresh';
-import { showBill } from './TrackingScreens';
 
 const useNav = () => useNavigation<any>();
 const phone = (mobile: string) => `+91 ${mobile || '00000 00000'}`;
@@ -384,14 +384,7 @@ export function PaymentsScreen() {
               <Tag {...paidTag(b)} />
             </View>
           </Pressable>
-          {!b.cancelled && (
-            <PrimaryButton
-              variant="outline"
-              icon="pdf"
-              label="Bill (PDF)"
-              onPress={showBill}
-            />
-          )}
+          <BillButton booking={b} />
         </Card>
       ))}
     </Screen>

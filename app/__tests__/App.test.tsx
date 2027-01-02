@@ -7,6 +7,8 @@ import RazorpayCheckout from 'react-native-razorpay';
 import App from '../App';
 import { fakeServer } from './fakeServer';
 import firstCatalog from '../src/data/catalog.json';
+import { billHtml } from '../src/bill';
+import { Booking, dueOf } from '../src/data/bookings';
 import { deliveryFor, discountFor, nextDays, percentOff, rupees } from '../src/pricing';
 
 jest.mock(
@@ -23,6 +25,11 @@ jest.mock('react-native-video', () => ({
   ViewType: { TEXTURE: 0 },
 }));
 jest.mock('react-native-razorpay', () => ({ __esModule: true, default: { open: jest.fn() } }));
+const mockPrint = jest.fn((_name: string, _html: string) => Promise.resolve());
+jest.mock('../src/specs/NativePrint', () => ({
+  __esModule: true,
+  default: { print: (name: string, html: string) => mockPrint(name, html) },
+}));
 const mockMove = jest.fn();
 jest.mock('react-native-maps', () => {
   const { createElement, forwardRef, useImperativeHandle } = require('react');
@@ -807,4 +814,62 @@ describe('the lower part of Home', () => {
     await press(tree, 'Can I cancel?');
     expect(has(tree, 'Yes, until the vendor is on the way')).toBe(true);
   }, 30000);
+});
+
+test('the cart stops a second seller before the checkout', async () => {
+  const [first, second] = server.catalog.products;
+  second.seller = { id: 'v1', name: 'Seed Shop' };
+  second.rating = 0;
+  const tree = await openHome();
+  await press(tree, 'Buy Plants');
+  await press(tree, `Add ${first.name}`);
+  await press(tree, `Add ${second.name}`);
+  await press(tree, 'Cart, 2 items');
+  expect(has(tree, 'Sold by Seed Shop')).toBe(true);
+  expect(has(tree, 'Sold by Agro Total')).toBe(true);
+  expect(has(tree, 'One seller at a time')).toBe(true);
+  expect(has(tree, '"Checkout"')).toBe(false);
+  await press(tree, 'Decrease');
+  expect(has(tree, 'One seller at a time')).toBe(false);
+  await press(tree, 'Checkout');
+  expect(has(tree, 'Deliver to')).toBe(true);
+}, 60000);
+
+test('a cancelled booking says why, and a bill opens as a PDF', async () => {
+  const tree = await openHome();
+  await press(tree, 'Add Snake Plant');
+  await press(tree, 'Cart, 1 items');
+  await press(tree, 'Checkout');
+  await addAddress(tree);
+  await press(tree, 'Place order, ₹498');
+  await press(tree, 'Track order');
+  await press(tree, 'Bill (PDF)');
+  expect(mockPrint).toHaveBeenCalledTimes(1);
+  expect(mockPrint.mock.calls[0][0]).toBe('AgroTotal-Bill-AD1001');
+  expect(mockPrint.mock.calls[0][1]).toContain('₹498');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockPrint.mockRejectedValueOnce(new Error('no printer'));
+  await press(tree, 'Bill (PDF)');
+  expect(alert.mock.calls[0][0]).toBe('Bill not opened');
+  Object.assign(server.activityOf('9000000000').bookings[0], {
+    cancelled: true, cancelReason: 'Seed Shop cannot do it: Not available',
+  });
+  await news();
+  expect(has(tree, 'Seed Shop cannot do it: Not available')).toBe(true);
+  expect(has(tree, 'Bill (PDF)')).toBe(false);
+}, 60000);
+
+test('the bill: typed text is never HTML, and a deposit that is back is not due', () => {
+  const b: Booking = {
+    id: 'AD1003', kind: 'rental', title: 'Tractor <b>45</b>', when: '', address: '1 "A" & B', step: 4,
+    payment: 'Cash', details: [], createdAt: 0, history: [], paid: 0, refunded: 0,
+    bill: [{ label: 'Rent', amount: 4200 }, { label: 'Refundable deposit', amount: 2000 }],
+  };
+  const html = billHtml(b, '<script>x</script>');
+  expect(html).not.toMatch(/<script|<b>/);
+  expect(html).toContain('1 &quot;A&quot; &amp; B');
+  expect(html).toContain('Deposit given back');
+  expect(dueOf(b)).toBe(4200);
+  expect(dueOf({ ...b, step: 2 })).toBe(6200);
+  expect(dueOf({ ...b, paid: 6200, refunded: 2000 })).toBe(0);
 });

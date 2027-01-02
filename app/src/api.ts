@@ -36,6 +36,8 @@ export type CatalogData = {
     id: string; name: string; note: string; group: string; price: number; mrp: number;
     rating: number; about: string; photo: string | null; icon: string | null; soldOut: boolean;
     home: number | null;
+    /** The vendor who sells it; missing for Agro Total itself. */
+    seller?: { id: string; name: string };
   }[];
   machines: {
     id: string; name: string; owner: string; km: number;

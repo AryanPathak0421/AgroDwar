@@ -26,6 +26,8 @@ export type Booking = {
   /** Index into STEPS[kind]. */
   step: number;
   cancelled?: boolean;
+  /** Who cancelled it, and why. */
+  cancelReason?: string;
   createdAt: number;
   history: { at: number; text: string }[];
   /** Where "Book again" leads. Orders refill the cart from `items`. */
@@ -100,6 +102,11 @@ export const TOPICS: Record<Topic, { title: string; hint: string; after: string 
 export const requestLine = (r: TeamRequest) =>
   [r.bookingId, dateLabel(new Date(r.createdAt))].filter(Boolean).join(', ');
 
+/** The deposit of a finished rental: the customer has it back. */
+export const depositBack = (b: Booking) =>
+  b.kind === 'rental' && isDone(b)
+    ? b.bill.reduce((sum, l) => sum + (l.label === 'Refundable deposit' ? l.amount : 0), 0)
+    : 0;
 /** Rupees that can be paid now; a quotation is paid after it is approved. */
 export const dueOf = (b: Booking) =>
-  b.cancelled || (b.kind === 'b2b' && b.step <= QUOTED) ? 0 : Math.max(0, totalOf(b) - b.paid);
+  b.cancelled || (b.kind === 'b2b' && b.step <= QUOTED) ? 0 : Math.max(0, totalOf(b) - depositBack(b) - b.paid);

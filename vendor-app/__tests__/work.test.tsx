@@ -102,14 +102,16 @@ test('a quotation, visits and a rejection', async () => {
 }, 60000);
 
 test('a damaged machine comes back', async () => {
-  await start({ jobs: [job({ kind: 'rental', title: 'Tiller', step: 2, deposit: 500, total: 1500, customer: 'Asha' })] });
+  await start({ jobs: [job({ kind: 'rental', title: 'Tiller', payment: 'Cash', step: 2, deposit: 500, total: 1500, customer: 'Asha' })] });
   await press(tree, 'Running jobs, 1');
   await press(tree, 'Tiller AD1001');
+  expect(has(tree, 'You hold the deposit of ₹500')).toBe(true);
   await press(tree, 'The machine is damaged');
   await type(tree, 'Damage charge (₹)', '200');
   await type(tree, 'What is damaged?', 'Broken light');
-  server.move({ step: 3 });
+  server.move({ step: 3, deposit: 300 });
   await press(tree, 'Machine is back');
+  expect(has(tree, 'give ₹300 of the deposit back to the customer in cash')).toBe(true);
   expect(server.last().body).toEqual({ from: 2, damage: { amount: 200, text: 'Broken light' } });
 }, 60000);
 

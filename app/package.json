@@ -47,6 +47,14 @@
     "react-test-renderer": "19.3.0",
     "typescript": "^6.0.3"
   },
+  "codegenConfig": {
+    "name": "AppSpec",
+    "type": "modules",
+    "jsSrcsDir": "src/specs",
+    "android": {
+      "javaPackageName": "com.agrodwar.customer.dev"
+    }
+  },
   "engines": {
     "node": ">= 22.11.0"
   }

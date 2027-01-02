@@ -24,7 +24,7 @@ export class CatalogService {
         db.product.findMany({
           where: { active: true, OR: [{ vendorId: null }, { vendor: { active: true } }] },
           orderBy: inOrder.orderBy,
-          omit: { ...hidden, vendorId: true, stock: true },
+          omit: { ...hidden, stock: true },
           include: { vendor: { select: { name: true } } },
         }),
         db.machine.findMany({
@@ -60,8 +60,15 @@ export class CatalogService {
     return {
       // Own rates of vendors come after the admin's, as services of their own.
       services: [...services, ...withOwn(ownServices)],
-      products: products.map(({ vendor, ...product }) =>
-        vendor ? { ...product, about: `${product.about} Sold by ${vendor.name}.` } : product),
+      products: products.map(({ vendor, vendorId, ...product }) =>
+        vendor
+          ? {
+              ...product,
+              about: `${product.about.replace(/([^.!?])\s*$/, '$1.')} Sold by ${vendor.name}.`,
+              // An order has products of one seller only.
+              seller: { id: vendorId, name: vendor.name },
+            }
+          : product),
       machines: machines.map(({ rateHour, rateDay, rateWeek, rateMonth, ...machine }) => ({
         ...machine,
         rates: { Hour: rateHour, Day: rateDay, Week: rateWeek, Month: rateMonth },

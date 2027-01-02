@@ -5,6 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookingSummary, StatusTrack } from '../components/booking';
+import BillButton from '../components/BillButton';
 import { BillCard, PaymentPicker } from '../components/forms';
 import Icon from '../components/Icon';
 import PayButton from '../components/PayButton';
@@ -22,9 +23,6 @@ import { useAction } from '../useAction';
 import { useFresh } from '../useFresh';
 
 type Props<K extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, K>;
-
-export const showBill = () =>
-  Alert.alert('Frontend only', 'The PDF bill is not part of this version yet.');
 
 /* ---------- Confirmation ---------- */
 
@@ -149,7 +147,10 @@ export function BookingScreen({ route }: Props<'Booking'>) {
       {b.cancelled ? (
         <View style={s.cancelled}>
           <Icon name="closeCircle" size={24} color={colors.danger} />
-          <Text style={s.cancelledText}>Cancelled</Text>
+          <View style={s.cancelledBody}>
+            <Text style={s.cancelledText}>Cancelled</Text>
+            {!!b.cancelReason && <Text style={s.cancelledWhy}>{b.cancelReason}</Text>}
+          </View>
         </View>
       ) : (
         <>
@@ -430,15 +431,7 @@ function Actions({ booking: b }: { booking: Booking }) {
           <LinkRow large {...r} />
         </Card>
       ))}
-      {totalOf(b) > 0 && !b.cancelled && (
-        <PrimaryButton
-          variant="outline"
-          icon="pdf"
-          label="Bill (PDF)"
-          style={s.gap}
-          onPress={showBill}
-        />
-      )}
+      <BillButton booking={b} style={s.gap} />
     </>
   );
 }
@@ -506,7 +499,9 @@ const s = StyleSheet.create({
   doneCard: { borderRadius: 20, boxShadow: '0px 8px 24px rgba(8, 44, 20, 0.28)' },
   footer: { paddingHorizontal: 16, paddingTop: 12, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: colors.white, boxShadow: '0px -4px 14px rgba(11, 51, 21, 0.08)' },
   cancelled: { marginTop: 20, padding: 14, borderRadius: 12, backgroundColor: colors.dangerTile, flexDirection: 'row', alignItems: 'center' },
-  cancelledText: { marginLeft: 10, fontFamily: fonts.semibold, fontSize: 14, lineHeight: 21, color: colors.danger },
+  cancelledBody: { flex: 1, marginLeft: 10 },
+  cancelledWhy: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 20, color: colors.text },
+  cancelledText: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 21, color: colors.danger },
   bar: { height: 8, marginTop: 12, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.line },
   barFill: { height: 8, borderRadius: 4, backgroundColor: colors.accent },
   visit: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line },

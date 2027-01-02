@@ -37,6 +37,9 @@ const MAX_SHOWN = 200;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 export const numberOf = (id: string) => (/^AD\d{1,9}$/.test(id) ? Number(id.slice(2)) : -1);
+/** Why the office or the vendor ended it; customers know what they did themselves. */
+const whyCancelled = (events: { text: string; own: boolean }[]) =>
+  events.findLast(e => !e.own && /^Cancelled: | cannot do it: /.test(e.text))?.text;
 const gone = (what: string) => new ConflictException(`${what} is not available right now`);
 
 @Injectable()
@@ -78,6 +81,7 @@ export class BookingsService {
         bill: b.bill,
         step: b.step,
         cancelled: b.cancelled,
+        cancelReason: b.cancelled ? whyCancelled(b.events) : undefined,
         createdAt: b.createdAt.getTime(),
         history: b.events.filter(e => !e.own).map(e => ({ at: e.at.getTime(), text: e.text })),
         again: b.again ?? undefined,

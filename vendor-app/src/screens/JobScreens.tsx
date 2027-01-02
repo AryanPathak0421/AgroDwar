@@ -203,9 +203,13 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<RootStac
           {job.deposit > 0 && !job.earned && !job.cancelled && (
             <Note
               text={
-                job.payment === 'Cash'
-                  ? `Take the deposit of ${rupees(job.deposit)} in cash with the machine, and give it back when the machine is back.`
-                  : `The office holds the deposit of ${rupees(job.deposit)} and returns it when the machine is back.`
+                job.payment !== 'Cash'
+                  ? `The office holds the deposit of ${rupees(job.deposit)} and returns it when the machine is back.`
+                  : job.step >= 3
+                  ? `The machine is back: give ${rupees(job.deposit)} of the deposit back to the customer in cash.`
+                  : job.step === 2
+                  ? `You hold the deposit of ${rupees(job.deposit)}. Give it back when the machine is back.`
+                  : `Take the deposit of ${rupees(job.deposit)} in cash with the machine, and give it back when the machine is back.`
               }
             />
           )}

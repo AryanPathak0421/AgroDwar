@@ -6,7 +6,7 @@ import { AddressSection, PriceDetails, SubmitButton, useBook, usePayment } from 
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
 import ProductCard, { ProductPhoto } from '../components/ProductCard';
-import { Card, CheckRow, Chips, EmptyState, GonePage, Hero, Screen, SectionTitle, Stepper } from '../components/ui';
+import { Card, CheckRow, Chips, EmptyState, GonePage, Hero, Note, Screen, SectionTitle, Stepper } from '../components/ui';
 import type { RootStackParamList } from '../navigation/types';
 import { deliveryFor, percentOff, rupees } from '../pricing';
 import { useApp } from '../state/AppState';
@@ -173,8 +173,12 @@ export function ProductScreen({ navigation, route }: Props<'Product'>) {
       </View>
       <View style={s.row}>
         <Text style={s.muted}>{product.note}</Text>
-        <Icon name="star" size={14} color={colors.sun} style={s.star} />
-        <Text style={s.rating}>{product.rating.toFixed(1)}</Text>
+        {product.rating > 0 && (
+          <>
+            <Icon name="star" size={14} color={colors.sun} style={s.star} />
+            <Text style={s.rating}>{product.rating.toFixed(1)}</Text>
+          </>
+        )}
       </View>
       <View style={[s.row, s.priceRow]}>
         <Text style={s.price}>{rupees(product.price)}</Text>
@@ -236,7 +240,11 @@ export function CartScreen({ navigation }: Props<'Cart'>) {
       </Screen>
     );
   }
-  const more = suggestions(lines[0].product.group, id => id in cart).slice(0, 6);
+  const sellers = [...new Set(lines.map(l => l.product.seller?.id))];
+  const mixed = sellers.length > 1;
+  const more = suggestions(lines[0].product.group, id => id in cart)
+    .filter(p => sellers.includes(p.seller?.id))
+    .slice(0, 6);
   const progress = settings.freeFrom ? Math.min(1, items / settings.freeFrom) : 1;
   return (
     <Screen
@@ -248,7 +256,8 @@ export function CartScreen({ navigation }: Props<'Cart'>) {
             <Text style={s.small}>You save {rupees(saving)}</Text>
           </View>
           <PrimaryButton
-            label="Checkout"
+            label={mixed ? 'One seller at a time' : 'Checkout'}
+            disabled={mixed}
             style={s.flex}
             onPress={() => navigation.navigate('Checkout')}
           />
@@ -286,6 +295,9 @@ export function CartScreen({ navigation }: Props<'Cart'>) {
           <View style={[s.bar2, { width: `${progress * 100}%` }]} />
         </View>
       </View>
+      {mixed && (
+        <Note text="Each seller sends an own parcel. Order from one seller now: remove the products of the others, and order them after that." />
+      )}
       {lines.map(({ product, quantity }) => (
         <Card key={product.id} style={s.item}>
           <Pressable
@@ -312,6 +324,9 @@ export function CartScreen({ navigation }: Props<'Cart'>) {
               <Text style={[s.small, product.soldOut && s.soldOut]}>
                 {product.soldOut ? 'Out of stock' : product.note}
               </Text>
+              {(mixed || product.seller) && (
+                <Text style={s.small}>{`Sold by ${product.seller?.name ?? 'Agro Total'}`}</Text>
+              )}
             </View>
             <View style={s.itemBottom}>
               <View>
